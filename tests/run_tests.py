@@ -2987,6 +2987,29 @@ def t62_private_repo_access():
     return "own key per PC (made once, user folder), clone on SSH :443 with it, used by Studio + launcher updates"
 
 
+def t63_brain_stub_reply():
+    """2026-11-28 reports #2/#3: Hive answered with a small JSON without "cases" and the run crashed (KeyError 'cases'). The
+    stub is sent back as a repair, the best real plan is kept, and Studio shows the real cause, not a recovered yt-dlp line."""
+    from ucf import brain as B, validate as VAL
+    replies = iter(['{"note": "ok"}', '{"cases": [], "videos": [], "gaps": []}', '{"note": "again"}'])
+    real_s, real_v = B.stream_and_save, VAL.validate
+    B.stream_and_save = lambda msgs, cfg, path=None, on_text=None: next(replies)
+    VAL.validate = lambda plan, *a, **k: (["one problem"], [])
+    try:
+        plan, errs, _w = B.make_plan("p", 600, [], {"max_repair_rounds": 2, "brain": "hive", "model": "m"}, lambda *a: None)
+    finally:
+        B.stream_and_save, VAL.validate = real_s, real_v
+    assert isinstance(plan, dict) and plan["cases"] == [] and errs == ["one problem"], (plan, errs)
+    sys.path.insert(0, str(ROOT / "tools" / "studio"))
+    import server as SV
+    st = SV.Studio(command=lambda j: ["true"], autostart=False)
+    j = {"log": [], "error": "", "failed_videos": []}
+    for ln in ("ERROR: [youtube] x: Requested format is not available.", "Traceback (most recent call last):", "KeyError: 'cases'"):
+        st._line(j, ln)
+    assert j["error"] == "KeyError: 'cases'", j["error"]
+    return "a reply without cases is sent back, the best real plan is kept; Studio shows the traceback's cause"
+
+
 def t59_callout_vs_ruling():
     """2026-11-23 Bexar run: "the court is finding violations ... and cause number 49 true" (a ruling inside the case) was
     taken for a new case being called (C-04) and the whole video failed. Only a real call-out counts now."""
@@ -3075,6 +3098,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(63, "brain stub reply (no cases) never crashes the run", t63_brain_stub_reply)
     check(62, "private repo: each PC updates with its own key", t62_private_repo_access)
     check(61, "Studio: send failed runs to the developer (GitHub issue)", t61_send_to_developer)
     check(52, "documentary kit: music ducking, SFX, speaker captions, paper cards, stock library", t52_shared_doc_kit)

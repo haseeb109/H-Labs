@@ -682,6 +682,9 @@ def stage_plan(R):
             R.plan = snapshot
             errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
             ui(f"  boundary refinement skipped: {cause(e)} - the brain's case OUT times are used as they are")
+    if not isinstance(R.plan.get("cases"), list) or not isinstance(R.plan.get("videos"), list):
+        sys.exit(f"STOP: the brain's plan has no cases / videos list (it answered with something else) - press Retry; "
+                 f"if it happens again send this log. Replies: work/{R.sid}/brain_reply_*.txt")
     report = [f"PLAN REPORT  {R.sid}", f"stream {fmt_tc(R.stream_len)}  cases {len(R.plan['cases'])}  videos {len(R.plan['videos'])}"]
     st = R.plan.get("_stats", {})
     if st:

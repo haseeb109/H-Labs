@@ -441,6 +441,7 @@ def extract_json(text):
 def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
     msgs = [{"role": "user", "content": prompt}]
     plan, errs, warns = None, [], []
+    best = None                                   # the best real plan of all rounds (a later round can be a stub)
     for rnd in range(int(cfg["max_repair_rounds"]) + 1):
         ui(f"  asking {cfg.get('brain', 'anthropic')} ({cfg['model']}) round {rnd + 1}...")
         cfg["_usage_label"] = f"plan {tag}r{rnd + 1}"
@@ -452,11 +453,21 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
             errs = [f"your reply was not valid JSON ({e}). Reply with ONE complete JSON object only."]
             msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             continue
+        if not isinstance(plan, dict) or not isinstance(plan.get("cases"), list):
+            # 2026-11-28: Hive answered in 3 s with a small object without "cases"; the run then crashed (KeyError 'cases')
+            errs = ['your reply has no "cases" list - reply with the COMPLETE plan JSON (cases, videos, gaps), nothing else']
+            msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            plan = None
+            continue
         errs, warns = VAL.validate(plan, stream_len, segs, cfg)
         if not errs:
             return plan, [], warns
+        if best is None or len(errs) <= len(best[1]):
+            best = (plan, errs, warns)
         ui(f"  validator: {len(errs)} problem(s) -> sending back")
         fix = ("The validator rejected this plan. Fix EVERY item and return the COMPLETE corrected JSON (same schema):\n- "
                + "\n- ".join(errs[:40]))
         msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": fix}]
-    return plan, errs, warns
+    if best:
+        return best
+    return plan, errs or ["the brain gave no plan"], warns

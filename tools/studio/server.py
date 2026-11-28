@@ -237,7 +237,11 @@ class Studio:
             if n not in j["failed_videos"]:
                 j["failed_videos"].append(n)
             j["error"] = m.group(2)[:300]
-        if s.startswith(("STOP:", "ERROR", "mode-all plan failed", "BRAIN STOPPED", "DISK FULL", "RuntimeError", "urllib.error",
+        if re.match(r"^[A-Z]\w*(?:Error|Exception): ", s):     # the last line of a traceback = the real cause
+            j["error"] = s[:300]
+        elif s.startswith("ERROR: [youtube]"):                    # yt-dlp: the download goes on to the next way
+            pass
+        elif s.startswith(("STOP:", "ERROR", "mode-all plan failed", "BRAIN STOPPED", "DISK FULL", "RuntimeError", "urllib.error",
                          "Plan has errors", "NOTHING TO MAKE")):
             j["error"] = s[:300]
 
