@@ -56,11 +56,22 @@ class MixPlan:
     sfx: list = field(default_factory=list)
 
 
+EXTRA_MUSIC = []      # folders of plain music files (any names): used for every mood when the library has none for it
+
+
 def library_files(library, sub, name):
     d = Path(library) / sub / name
-    if not d.is_dir():
-        return []
-    return sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO_EXT and p.stat().st_size > 0)
+    if d.is_dir():
+        got = sorted(p for p in d.iterdir() if p.suffix.lower() in AUDIO_EXT and p.stat().st_size > 0)
+        if got:
+            return got
+    if sub == "music":
+        out = []
+        for f in EXTRA_MUSIC:
+            if f and Path(f).is_dir():
+                out += [p for p in Path(f).rglob("*") if p.suffix.lower() in AUDIO_EXT and p.is_file() and p.stat().st_size > 0]
+        return sorted(out)
+    return []
 
 
 def pick(library, sub, name, seed=0):

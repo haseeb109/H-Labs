@@ -282,7 +282,14 @@ function renderNew() {
         ${nr.mode === "all" || nr.mode === "clips" ? `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-weight:500">Shortest case</span>
           <div class="seg" role="radiogroup" aria-label="Shortest case">${["8", "5"].map((k) =>
             `<button type="button" role="radio" aria-checked="${nr.minCase === k}" onclick="S.nr.minCase='${k}';renderNew()">${k} minutes</button>`).join("")}</div></div>` : ""}
-        ${(S.styles.find((x) => x.id === nr.style) || {}).doc ? `<div class="dossier">
+        ${((S.styles.find((x) => x.id === nr.style) || {}).folders || []).length ? `<div class="dossier">
+          <b>Folders for this style</b>
+          ${(S.styles.find((x) => x.id === nr.style).folders).map((k) => `<div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+            <input type="text" style="flex:1;min-width:240px" placeholder="${k === "music" ? "Music folder (any mp3 / wav names)" : "Stock footage folder (any clips, any sub-folders)"}"
+              value="${esc((nr.folders || {})[k] || "")}" oninput="S.nr.folders=Object.assign(S.nr.folders||{},{${k}:this.value})">
+            <button type="button" class="btn" onclick="pickFolderFor('${k}')">Choose folder</button></div>`).join("")}
+          <span class="muted small">The stock clips are picked by their names (police, court, jail...) and rotated so videos do not repeat them.</span></div>` : ""}
+        ${(S.styles.find((x) => x.id === nr.style) || {}).dossier ? `<div class="dossier">
           <label class="check"><input type="checkbox" ${nr.dossier ? "checked" : ""} onchange="S.nr.dossier=this.checked;renderNew()"><span><b>These links are hearings of ONE defendant</b> (months or years apart) - make ONE documentary of all of them</span></label>
           ${nr.dossier ? `<input id="dname" placeholder="Defendant's name as the court says it, e.g. Summer Diaz" value="${esc(nr.dname || "")}" oninput="S.nr.dname=this.value">
           <span class="small muted">Each link is downloaded and searched for this name; the older hearings come first as dated chapters, the newest is the main hearing.</span>` : ""}</div>` : ""}
@@ -356,7 +363,8 @@ async function addJobs() {
     S.nr.text = ""; S.nr.probes = {}; S.nr.dossier = false;
     location.hash = "#queue"; await refresh(); return;
   }
-  const r = await api("/api/jobs", { urls, style: nr.style, mode: nr.mode, options: { voice: nr.voice, watermark: nr.watermark, cleanup: nr.cleanup, min_case: nr.minCase } });
+  const r = await api("/api/jobs", { urls, style: nr.style, mode: nr.mode, options: { voice: nr.voice, watermark: nr.watermark, cleanup: nr.cleanup, min_case: nr.minCase,
+    broll_folder: (nr.folders || {}).broll || "", music_folder: (nr.folders || {}).music || "" } });
   toast(`${(r.added || []).length} stream(s) added to the queue`);
   S.nr.text = ""; S.nr.probes = {};
   location.hash = "#queue"; await refresh();
@@ -459,6 +467,11 @@ async function saveBroll(body) {
   const r = await api("/api/settings", body);
   if (r.error) return toast(r.error);
   S.settings = r; renderSettings(); toast("B-roll setting saved");
+}
+async function pickFolderFor(k) {
+  toast("A folder window opened on this PC");
+  const r = await api("/api/pick", { folder: true });
+  if (r.path) { S.nr.folders = Object.assign(S.nr.folders || {}, { [k]: r.path }); renderNew(); }
 }
 async function pickBroll() {
   toast("A folder window opened on this PC");

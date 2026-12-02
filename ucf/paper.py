@@ -513,3 +513,39 @@ def look_layer(kind, out, palette=None):
     else:
         return None
     return render(inner, out, p)
+
+
+# ---------------------------------------------------------------- Audit-style legal breakdown (2026-12-02)
+def callout(photo, name, role, out, palette=None):
+    """A person of the case: their frame from the footage in a glowing frame on a dark backdrop, a name box with a leader line."""
+    p = _pal(palette)
+    ph = Path(photo).resolve().as_uri() if photo else ""
+    inner = ('<div class="a" style="inset:0;background:radial-gradient(circle at 35% 45%,#22314d,#0b1220 70%)"></div>'
+             '<div class="a" style="inset:0;opacity:.10;background:repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 90px)"></div>'
+             f'<div class="a" style="left:430px;top:150px;width:620px;height:780px;border-radius:14px;background:#222 url({ph}) center/cover;'
+             f'box-shadow:0 0 0 5px {p["accent"]},0 0 60px 12px {p["accent"]}55,0 40px 80px rgba(0,0,0,.6)"></div>'
+             f'<div class="a" style="left:1050px;top:330px;width:170px;height:3px;background:{p["accent"]}"></div>'
+             f'<div class="a" style="left:1220px;top:280px;background:rgba(8,14,26,.92);border:3px solid {p["accent"]};padding:16px 26px">'
+             f'<div style="font-family:{p["mono"]};font-size:24px;letter-spacing:3px;color:#c9d3e3;text-transform:uppercase">{esc(role)}</div>'
+             f'<div class="big" style="font-size:58px;color:#fff;margin-top:4px">{esc(name)}</div></div>')
+    return render(inner, out, p, transparent=False)
+
+
+def bw_pause(photo, tag, out, palette=None, note=""):
+    """The narrator's breakdown: the footage frozen in black & white, a small tag (and an optional key line)."""
+    p = _pal(palette)
+    ph = Path(photo).resolve().as_uri() if photo else ""
+    inner = (f'<div class="a" style="inset:0;background:#111 url({ph}) center/cover;filter:grayscale(1) brightness(.72) contrast(1.05)"></div>'
+             f'<div class="a" style="left:50px;top:44px"><span class="pill" style="font-size:24px">{esc(tag)}</span></div>'
+             + (f'<div class="a" style="left:50px;right:50px;bottom:60px;background:rgba(8,14,26,.85);border-left:8px solid {p["accent"]};'
+                f'padding:18px 26px;font-family:{p["sans"]};font-weight:600;font-size:38px;color:#fff">{esc(note)}</div>' if note else ""))
+    return render(inner, out, p, transparent=False)
+
+
+def notice_card(title, lines, out, palette=None):
+    """Opening note / closing call to action on blurred footage (transparent card)."""
+    p = _pal(palette)
+    li = "".join(f'<div style="font-family:{p["sans"]};font-weight:600;font-size:30px;margin-top:10px;color:#dfe6f1">{esc(x)}</div>' for x in lines)
+    inner = (f'<div class="card a" style="left:50%;top:50%;transform:translate(-50%,-50%);min-width:1000px;max-width:1400px;text-align:center;'
+             f'padding:46px 70px;border-top:6px solid {p["accent"]}"><div class="big" style="font-size:64px;color:#fff">{esc(title)}</div>{li}</div>')
+    return render(inner, out, p)

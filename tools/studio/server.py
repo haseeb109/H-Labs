@@ -514,7 +514,8 @@ def styles():
     for f in sorted((ROOT / "styles").glob("*/style.json")):
         try:
             d = json.loads(f.read_text(encoding="utf-8"))
-            out.append({"id": d.get("id", f.parent.name), "name": d.get("name", f.parent.name), "doc": d.get("renderer") == "doc"})
+            out.append({"id": d.get("id", f.parent.name), "name": d.get("name", f.parent.name), "doc": d.get("renderer") == "doc",
+                        "folders": d.get("studio_folders") or []})
         except (OSError, ValueError, AttributeError) as e:    # a broken pack is listed so the typo gets fixed
             out.append({"id": f.parent.name, "name": f"{f.parent.name} (style.json unreadable: {str(e)[:60]})"})
     return out

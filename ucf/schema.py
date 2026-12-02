@@ -20,12 +20,12 @@ EXTRA_CONFIG_KEYS = {
     "provider_max_tokens", "send_temperature", "sting_audio_file", "thumb_min_face_px", "yt_dlp_extra_args",
     # documentary styles (ucf/render_doc.py)
     "doc_style", "palette", "music_moods", "mix", "caption_look", "speaker_names", "beat_gap_court", "court_line_plain",
-    "court_frame", "court_chunk_s", "report_repo",
+    "court_frame", "court_chunk_s", "report_repo", "court_captions", "music_folder",
 }
 KNOWN_CONFIG_KEYS = frozenset(DEFAULTS) | EXTRA_CONFIG_KEYS
 
 # style.json top level (everything else a style pack wants to set goes under "config")
-KNOWN_STYLE_KEYS = frozenset({"id", "name", "look", "renderer", "renderer_module", "renderer_class", "prompt_master",
+KNOWN_STYLE_KEYS = frozenset({"id", "name", "look", "renderer", "studio_folders", "renderer_module", "renderer_class", "prompt_master",
                               "prompt_addendum", "prompt_extra", "title_rules", "config"})
 
 # keys whose DEFAULTS value is one type but that accept another on purpose

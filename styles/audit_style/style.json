@@ -1,0 +1,46 @@
+{
+  "id": "audit_style",
+  "name": "Audit the Court Style",
+  "renderer": "doc",
+  "look": "doc",
+  "prompt_master": "prompts/master_v9.md",
+  "prompt_addendum": "prompts/json_addendum.md",
+  "prompt_extra": "prompts/extra.md",
+  "title_rules": "prompts/title_rules.md",
+  "studio_folders": [
+    "broll",
+    "music"
+  ],
+  "config": {
+    "doc_style": "audit",
+    "channel_name": "",
+    "watermark": false,
+    "logo_file": "",
+    "channel_intro_file": "",
+    "coming_up_tag": false,
+    "intro_seconds_tt": 0,
+    "vo_clip_max": 18.0,
+    "vo_clip_target": 17.0,
+    "hook_min": 10.0,
+    "hook_max": 30.0,
+    "ai33_voice": "elevenlabs_21m00Tcm4TlvDq8ikWAM",
+    "palette": {
+      "accent": "#D4A84B",
+      "danger": "#B3261E",
+      "card": "rgba(10,16,28,.88)"
+    },
+    "court_frame": "full",
+    "court_captions": false,
+    "beat_gap_court": 9999,
+    "broll_source": "folder",
+    "music_moods": {
+      "cold": "drone_tense",
+      "story": "investigative_bed",
+      "bridge": "investigative_bed",
+      "end": "ending_swell"
+    },
+    "mix": {
+      "music_db": -20.0
+    }
+  }
+}

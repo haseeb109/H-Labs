@@ -44,6 +44,10 @@ def build_run_command(python, url_or_path, style, mode, options=None, script=Non
         cmd += ["--transcript-file", str(o["transcript_file"])]
     if o.get("voice", True) and mode != "clips":
         cmd.append("--confirm-tts")
+    if o.get("broll_folder"):
+        cmd += ["--broll-folder", str(o["broll_folder"])]
+    if o.get("music_folder"):
+        cmd += ["--music-folder", str(o["music_folder"])]
     if not o.get("watermark", True):
         cmd.append("--no-watermark")
     if not o.get("cleanup", True):

@@ -262,11 +262,45 @@ def pick_broll(cfg, tag, n, used=None, seed=0, ui=print):
         rnd = random.Random(f"{tag}:{seed}:folder")
         fresh = [c for c in allc if str(c) not in used]
         rnd.shuffle(fresh)
-        fresh.sort(key=lambda c: -_tag_score(c, tag))        # stable: name matches first, random inside each group
+        last = _usage(cfg)
+        # name matches first; inside them the clip least recently used in ANY earlier video (rotation across videos)
+        fresh.sort(key=lambda c: (-_tag_score(c, tag), last.get(str(c), 0)))
         take = fresh[:n - len(out)] or (rnd.sample(allc, min(len(allc), n - len(out))) if allc else [])
         used.update(str(c) for c in take)
+        _mark_used(cfg, take)
         out += take
     return out
+
+
+def _usage_file(cfg):
+    from .config import ROOT
+    return Path(ROOT) / cfg.get("state_dir", "state") / "broll_usage.json"
+
+
+def _usage(cfg):
+    try:
+        import json
+        return json.loads(_usage_file(cfg).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _mark_used(cfg, clips):
+    """Remember when each folder clip was last used, so the next videos prefer the ones not seen for longest."""
+    if not clips:
+        return
+    import json
+    import time
+    d = _usage(cfg)
+    now = time.time()
+    for c in clips:
+        d[str(c)] = now
+    try:
+        f = _usage_file(cfg)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps(d), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def broll_available(cfg):
