@@ -186,6 +186,19 @@ def pill(out):
     return render(f'<div class="sub" style="left:1000px;top:58px;font-size:28px;padding:12px 24px">{BELL}SUBSCRIBE NOW</div>', out)
 
 
+def comment_pill(out):
+    """The second reminder that alternates with SUBSCRIBE (2026-12-02): ask for the viewer's opinion in the comments."""
+    return render('<div class="sub" style="left:1000px;top:58px;font-size:28px;padding:12px 24px;background:var(--gold);color:#0a1322">'
+                  'WHO WAS RIGHT? COMMENT BELOW</div>', out)
+
+
+def fact_card(label, text, out):
+    """A value card from the case's own facts when the brain left a long stretch without a take (same place as OUR TAKE)."""
+    n = len(text.split())
+    fs = 43 if n <= 18 else 38
+    return render(f'<div class="take"><span class="k">{esc(label)}</span><div class="t" style="font-size:{fs}px">{esc(text)}</div></div>', out)
+
+
 def corner_button(out):
     return render(f'<div class="abs" style="right:40px;bottom:140px;font-weight:700;font-size:24px;color:var(--mute);background:rgba(10,19,34,.8);padding:4px 12px">New hearings explained</div>'
                   f'<div class="sub" style="right:40px;bottom:60px;font-size:34px;padding:18px 30px">{BELL}SUBSCRIBE</div>', out)

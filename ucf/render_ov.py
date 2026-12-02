@@ -27,7 +27,8 @@ from .timeutil import fmt_dur, fmt_tc, parse_tc
 
 CASE_LABEL_AT, CASE_LABEL_LEN = 0.6, 7.0
 TAKE_LEN, EXCH_LEN = 9.0, 9.0
-PILL_EVERY, PILL_LEN, BANNER_LEN, BUTTON_LEN = 360.0, 4.0, 7.0, 5.0
+PILL_EVERY, PILL_LEN, BANNER_LEN, BUTTON_LEN = 180.0, 4.0, 7.0, 5.0     # pills alternate SUBSCRIBE / COMMENT: each every 6 min
+VALUE_EVERY = 330.0         # a value card at least every ~5.5 min of case: the brain's takes, else a fact of the case
 
 
 def _short(t, n):
@@ -323,7 +324,7 @@ class OVRenderer(TTRenderer):
         k = 1
         while c0 + PILL_EVERY * k < cend - 45:
             t = c0 + PILL_EVERY * k
-            ev.append(("pill", t, t + PILL_LEN))
+            ev.append(("pill" if k % 2 else "comment", t, t + PILL_LEN))
             k += 1
         mid = (c0 + cend) / 2.0
         best = None
@@ -335,7 +336,7 @@ class OVRenderer(TTRenderer):
                 continue
             if any(t < e + 3 and t + BANNER_LEN > s - 3 for s, e in busy):
                 continue
-            if any(kind == "pill" and t < e + 8 and t + BANNER_LEN > s - 8 for kind, s, e in ev):
+            if any(kind in ("pill", "comment") and t < e + 8 and t + BANNER_LEN > s - 8 for kind, s, e in ev):
                 continue
             if best is None or abs(off) < abs(best - mid):
                 best = t
@@ -440,6 +441,24 @@ class OVRenderer(TTRenderer):
         for ex in video.get("exchanges", []):
             takes.append(("exchange", parse_tc(ex["tc"]), float(ex.get("dur", EXCH_LEN)), ex))
 
+        # value cards: wherever the brain left more than ~5.5 min of a case without a take / exchange, a fact of that
+        # case fills it (charge, what it carries, the open question) - never the ruling, that would spoil the case
+        for cid in ids:
+            c = by_id[cid]
+            facts = [(lbl, _short(str(v), 90)) for lbl, v in (("THE CHARGE", c.get("charge")), ("WHAT IT CARRIES", c.get("facing")),
+                     ("THE QUESTION", c.get("question")), ("WHY IT MATTERS", c.get("story"))) if v and str(v).strip()]
+            a, b = parse_tc(c["in"]), parse_tc(c["out"])
+            t, fi = a + VALUE_EVERY * 0.7, 0
+            while facts and t < b - 60:
+                near = [tc for _, tc, dur, _ in takes if tc - 120 < t < tc + dur + 120]
+                if near:
+                    t = max(near) + VALUE_EVERY * 0.8
+                    continue
+                lbl, txt = facts[fi % len(facts)]
+                takes.append(("fact", t, TAKE_LEN, {"label": lbl, "text": txt}))
+                fi += 1
+                t += VALUE_EVERY
+
         def piece_local(tc):
             for pc in pieces:
                 if pc["a"] <= tc < pc["b"]:
@@ -500,6 +519,8 @@ class OVRenderer(TTRenderer):
                         loc = tc - pc["a"]
                         if kind == "take":
                             png = G.take(tk["text"], gf(f"take_{int(tc)}"))
+                        elif kind == "fact":
+                            png = G.fact_card(tk["label"], tk["text"], gf(f"fact_{int(tc)}"))
                         else:
                             png = G.exchange(tk.get("ts") or fmt_tc(tc), tk.get("who_q", "PROSECUTOR"), tk["q"], tk.get("who_a", "WITNESS"), tk["a"], gf(f"exch_{int(tc)}"))
                         lay.append(dict(png=png, s=loc, e=min(loc + dur, d), fin=0.5, fout=0.5))
@@ -507,7 +528,8 @@ class OVRenderer(TTRenderer):
                         s, e = max(s0, pc["g0"]), min(e0, pc["g0"] + d)
                         if e - s < 1.0:
                             continue
-                        png = {"pill": G.pill, "banner": G.banner, "button": G.corner_button}[kind](gf(f"sub_{kind}"))
+                        png = {"pill": G.pill, "comment": G.comment_pill, "banner": G.banner,
+                               "button": G.corner_button}[kind](gf(f"sub_{kind}"))
                         lay.append(dict(png=png, s=s - pc["g0"], e=e - pc["g0"], fin=0.6, fout=0.6))
                     f0, f1 = pc["el"] / pc["tot"], (pc["el"] + d) / pc["tot"]
                     self.stage_clip(sname, pc["a"], pc["b"], p, layers=lay, brief=brief_fn, brief_first=10.5 if j == 0 else None, ticker=tick_png,

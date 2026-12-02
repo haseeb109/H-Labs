@@ -3040,6 +3040,27 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t65_picture_end_and_ov_cta():
+    """2026-12-02 Overruled: a YouTube copy whose PICTURE stops before its sound gave videos with layout + voice but no footage:
+    the picture end is measured and only that part is planned. CTAs alternate SUBSCRIBE / COMMENT every 3 min."""
+    from ucf import download as D
+    from ucf.render_ov import OVRenderer
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        f = tmp / "short.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=12", "-f", "lavfi", "-i",
+                        "sine=d=30", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", str(f)], check=True)
+        pe = D.picture_end(f)
+        assert pe is not None and 11 <= pe <= 12.1, pe
+        assert "picture_end" in (ROOT / "run_stream.py").read_text(encoding="utf-8")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    ev = OVRenderer.schedule_subs(None, [(60, 1500)], 1600, [])
+    kinds = [k for k, s, e in sorted(ev, key=lambda x: x[1]) if k in ("pill", "comment")]
+    assert kinds[:4] == ["pill", "comment", "pill", "comment"], kinds
+    return "picture end measured (12 s picture / 30 s sound); subscribe + comment reminders alternate every 3 min"
+
+
 def t59_callout_vs_ruling():
     """2026-11-23 Bexar run: "the court is finding violations ... and cause number 49 true" (a ruling inside the case) was
     taken for a new case being called (C-04) and the whole video failed. Only a real call-out counts now."""
@@ -3128,6 +3149,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(65, "footage never missing (picture end) + Overruled CTAs", t65_picture_end_and_ov_cta)
     check(64, "a case is not lost over title / overlay rules only", t64_soft_packaging_kept)
     check(63, "brain stub reply (no cases) never crashes the run", t63_brain_stub_reply)
     check(62, "private repo: each PC updates with its own key", t62_private_repo_access)

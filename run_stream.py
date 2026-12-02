@@ -477,6 +477,15 @@ def stage_download(R):
                 ui(f"  re-download failed ({str(e).splitlines()[0][:120]}) - continuing with the saved copy")
     if R.video_path.exists() and not R.stream_len:
         R.stream_len = tts.dur(R.video_path)
+    R.picture_end = None
+    if R.video_path.exists() and R.stream_len:
+        pe = download.picture_end(R.video_path)
+        if pe is not None and pe < R.stream_len - 5:
+            # the copy's picture stops before its sound: plan only the part that has footage (no footage-less videos)
+            ui(f"WARNING: this download's PICTURE ends at {fmt_tc(pe)} but the stream runs to {fmt_tc(R.stream_len)} "
+               f"(YouTube gave a broken copy). Only 0:00-{fmt_tc(pe)} is used. For the rest: delete work\\{R.sid}\\source.mp4 "
+               "and run again later.")
+            R.picture_end, R.stream_len = pe, pe
     if R.video_path.exists():
         _h, _vbr = download.probe_video(R.video_path)
         EV.emit("download", "download", height=_h, mbps=round(_vbr / 1e6, 2), source="local file" if R.a.video_file else
@@ -545,6 +554,10 @@ def stage_scan(R):
     """Candidate case starts + dead air; boundary evidence for the brain."""
     # ---------------- scan ----------------
     CLOCK.stage("scan + evidence")
+    if getattr(R, "picture_end", None):
+        n0 = len(R.segs)
+        R.segs = [s for s in R.segs if s["start"] < R.picture_end - 1]
+        ui(f"  transcript cut at the end of the picture ({fmt_tc(R.picture_end)}): {n0 - len(R.segs)} segment(s) without footage left out")
     R.rep = scan.report(R.segs, R.stream_len)
     R.scan_text = scan.report_text(R.rep)
     (R.work / "scan.txt").write_text(R.scan_text, encoding="utf-8")

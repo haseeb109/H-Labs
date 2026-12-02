@@ -107,6 +107,20 @@ def video_format(cfg):
             f"bv*{rng}+ba/b{rng}")
 
 
+def picture_end(path):
+    """Seconds where the PICTURE of a file ends (its last video packet), or None. A live-stream copy from YouTube can have
+    its picture stop minutes before its sound: the renderers then showed layout + text + voice with no footage (2026-12-02,
+    Overruled). Read from the end of the file only (fast on a 3 h stream)."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", "99999999%",
+                            "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(path)],
+                           capture_output=True, text=True, timeout=120)
+        vals = [float(x) for x in r.stdout.split() if x.replace(".", "", 1).isdigit()]
+        return max(vals) if vals else None
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        return None
+
+
 def probe_video(path):
     """-> (height, video bits per second) of a downloaded stream, (0, 0) when unreadable."""
     try:
