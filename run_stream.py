@@ -283,6 +283,8 @@ def parse_args(argv=None):
     ap.add_argument("--keep-source", action="store_true", help="keep the downloaded stream at the end (no cleanup)")
     ap.add_argument("--dossier", help="documentary styles: the defendant's name; earlier hearings cut by tools/dossier.py "
                                       "(state/dossier/<name>/) come before this one in the video")
+    ap.add_argument("--section", help="case library: only this part of the stream, H:MM:SS-H:MM:SS (downloads only that part; "
+                                      "made as ONE video, mode asis)")
     ap.add_argument("--queued", action="store_true", help="part of a bulk queue: no per-stream notification / folder window "
                                                           "(the queue reports once at the end)")
     return ap.parse_args(argv)
@@ -331,6 +333,16 @@ def stage_setup(R):
     if R.a.mode == "clips":                 # clips only: the brain works exactly as mode "all", the output is clips + editor guides
         R.cfg["output_kind"] = "clips"
         R.a.mode = "all"
+    R.section = None
+    if R.a.section:                         # case library: one case = only its part of the stream, the whole part as ONE video
+        try:
+            _a, _b = (parse_tc(x) for x in R.a.section.split("-", 1))
+        except ValueError:
+            sys.exit(f"STOP: --section must look like 0:12:30-0:31:05 (got {R.a.section})")
+        if _b <= _a:
+            sys.exit("STOP: --section end is before its start")
+        R.section = (_a, _b)
+        R.a.mode = "asis"
     if R.a.mode == "asis":                  # as-is re-edit: the brain + render of mode "all", with the whole video as ONE case
         R.cfg["_asis"] = True
         R.a.mode = "all"
@@ -379,6 +391,8 @@ def stage_info(R):
                 sys.exit(f"ERROR: {e}")
             ui(f"  stream info skipped: {cause(e)} - going on with --stream-id {R.a.stream_id} (title / date from the saved meta.json)")
     R.sid = R.a.stream_id or R.meta.get("id") or (Path(R.a.video_file).stem if R.a.video_file else None)
+    if R.sid and getattr(R, "section", None) and not R.a.stream_id:
+        R.sid = f"{R.sid}_{int(R.section[0])}"             # each library case has its own work folder
     if not R.sid:
         sys.exit("give a URL (or --video-file + --stream-id)")
     R.work = R.root / R.cfg["work_dir"] / R.sid
@@ -417,6 +431,13 @@ def stage_info(R):
         ui(f"dossier '{R.a.dossier}': {len(_eh)} earlier hearing(s) go before this one"
            + ("" if _eh else " (none found in state/dossier - run tools/dossier.py with all the links)"))
     R.stream_len = R.meta.get("duration") or (parse_tc(R.a.stream_length) if R.a.stream_length else 0)
+    if getattr(R, "section", None):
+        a, b = R.section
+        if R.stream_len:
+            b = min(b, R.stream_len)
+        R.section = (a, b)
+        R.stream_len = b - a
+        ui(f"case library: only {fmt_tc(a)}-{fmt_tc(b)} of this stream ({fmt_dur(b - a)})")
     # court for the on-screen court line, from the stream title ("... /187TH DISTRICT COURT/ ...") - never a judge's name
     _cm = re.search(r"(\d{1,3})\s*(st|nd|rd|th)\s+district\s+court", R.meta.get("title") or "", re.I)
     R.cfg["court"] = f"{_cm.group(1)}{_cm.group(2).lower()} District Court" if _cm else R.cfg.get("court", "District Court")
@@ -453,12 +474,15 @@ def stage_download(R):
         _fetched = True
         CLOCK.stage("download")
         ui("downloading stream (this is the slow part)...")
-        R.video_path = download.fetch_video(R.url, R.sid, R.work, R.cfg, R.meta)
-        if download.worse_than_available(R.video_path, R.meta, int(R.cfg.get("min_height", 720))):
+        if getattr(R, "section", None):
+            R.video_path = download.fetch_section(R.url, R.section, R.work, R.cfg)
+        else:
+            R.video_path = download.fetch_video(R.url, R.sid, R.work, R.cfg, R.meta)
+        if not getattr(R, "section", None) and download.worse_than_available(R.video_path, R.meta, int(R.cfg.get("min_height", 720))):
             _upgrade_failed(R.work, "the full quality could not be downloaded")   # the next job of this stream does not retry at once
     elif R.video_path.exists() and R.upto >= 1:
         ui(download.describe(R.video_path)[0])       # cached download: show its quality (an old one may be the starved H.264 copy)
-        why = "" if R.a.video_file else download.worse_than_available(R.video_path, R.meta, int(R.cfg.get("min_height", 720)))
+        why = "" if R.a.video_file or getattr(R, "section", None) else download.worse_than_available(R.video_path, R.meta, int(R.cfg.get("min_height", 720)))
         age = _upgrade_failed_age(R.work)
         if why and R.url and age is not None:
             ui(f"the saved download is {why}; a better copy could not be downloaded {age:.1f} h ago - using the saved copy "
@@ -529,6 +553,8 @@ def stage_transcript(R):
             f = download.fetch_captions(R.url, R.work, R.cfg)
             if f:
                 R.segs = transcript.load_any(f)
+                if getattr(R, "section", None):          # the captions are of the whole stream: keep the case, from 0:00
+                    R.segs = transcript.shift(R.segs, R.section[0], R.section[1])
         spoken_wpm = (sum(len(s["text"].split()) for s in R.segs) / max(R.stream_len / 60.0, 1)) if R.segs else 0
         if spoken_wpm < 15:   # missing / sparse captions
             ui("captions missing or sparse -> whisper (the GPU when Setup.bat enabled it, else the CPU: 15-25 min for a 2.5 h stream)...")

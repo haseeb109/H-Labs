@@ -219,6 +219,29 @@ def fetch_video(url, vid, workdir, cfg, meta=None):
                        + ytdlp_note())
 
 
+def fetch_section(url, section, workdir, cfg):
+    """Case library: download ONLY [a, b] seconds of the stream (yt-dlp --download-sections) -> workdir/source.mp4."""
+    from .timeutil import fmt_tc
+    workdir = Path(workdir)
+    workdir.mkdir(parents=True, exist_ok=True)
+    out = workdir / "source.mp4"
+    if out.exists() and out.stat().st_size > 1_000_000:
+        return out
+    a, b = section
+    sect = f"*{fmt_tc(a)}-{fmt_tc(b)}"
+    sort = cfg.get("download_sort") or ""
+    last = 1
+    for _name, extra in _strategies(cfg):
+        r = subprocess.run(_cmd(cfg, extra) + (["-S", sort] if sort else []) + ["-f", video_format(cfg), "--download-sections", sect,
+                           "--merge-output-format", "mp4", "--no-playlist", "-o", str(workdir / "source.%(ext)s"), "--newline", url])
+        last = r.returncode
+        if r.returncode == 0 and out.exists():
+            print("  " + describe(out)[0], flush=True)
+            return out
+    raise RuntimeError(f"could not download {sect[1:]} of this stream (yt-dlp exit {last}). Update yt-dlp (option 8) and try again."
+                       + ytdlp_note())
+
+
 def fetch_captions(url, workdir, cfg):
     """-> path to json3 auto-captions, or None."""
     workdir = Path(workdir)

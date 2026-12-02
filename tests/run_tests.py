@@ -3040,6 +3040,45 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t66_case_library():
+    """2026-12-02 case library: the brain's cases -> 5 categories, saved; a claim works once only; a library case runs as ONLY
+    its part of the stream (--section -> asis, captions shifted to 0:00); Studio queues index jobs with tools/library.py."""
+    import ucf.library as L
+    from ucf import brain as B, transcript as T
+    from ucf.runspec import build_run_command
+    tmp = Path(tempfile.mkdtemp())
+    old = (L.LOCAL, L.token, B.stream_and_save)
+    try:
+        L.LOCAL = tmp / "lib"
+        L.token = lambda: ""
+        B.stream_and_save = lambda *a, **k: json.dumps({"cases": [
+            {"name": "John Doe", "charge": "DWI 3rd", "category": "DWI & Traffic", "sub": "DWI", "in": "0:10:00", "out": "0:25:30", "score": 8, "story": "x"},
+            {"name": "Short", "charge": "theft", "category": "Theft & Fraud", "in": "0:30:00", "out": "0:31:00", "score": 5},
+            {"name": "Odd", "charge": "meth", "category": "drugs/narcotics", "in": "0:40:00", "out": "0:52:00", "score": 6}]})
+        cases = L.find_cases(["0:10:00 hello"], {"brain": "mock"})
+        assert [c["category"] for c in cases] == ["DWI & Traffic", "Drugs"], cases     # < 2 min dropped, category normalised
+        rec = {"id": "abcdefghijk", "url": "u", "title": "t", "date": "20261201", "cases": [dict(c, id=f"abcdefghijk_{i}") for i, c in enumerate(cases)]}
+        L.save_stream(rec)
+        streams, claims = L.load_all()
+        assert len(L.table(streams, claims)) == 2
+        assert L.claim("abcdefghijk_0", "audit_style", "ali") is True
+        assert L.claim("abcdefghijk_0", "overruled", "bob") is False                    # never twice
+        streams, claims = L.load_all()
+        assert L.table(streams, claims)[0]["claim"]["style"] == "audit_style"
+        assert L.video_id("https://www.youtube.com/watch?v=abcdefghijk&t=5s") == "abcdefghijk"
+        seg = T.shift([{"start": 50, "end": 70, "text": "a"}, {"start": 100, "end": 130, "text": "b"}, {"start": 300, "end": 310, "text": "c"}], 60, 120)
+        assert [(round(s["start"]), round(s["end"])) for s in seg] == [(0, 10), (40, 60)], seg
+        cmd = build_run_command("py", "https://youtu.be/x", "audit_style", "asis", {"section": "0:10:00-0:25:30"})
+        assert cmd[cmd.index("--section") + 1] == "0:10:00-0:25:30"
+        assert "--channel" in build_run_command("py", "https://www.youtube.com/@court", "", "index")
+        assert "--channel" not in build_run_command("py", "https://www.youtube.com/watch?v=abcdefghijk", "", "index")
+        src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+        assert "fetch_section" in src and "transcript.shift" in src
+    finally:
+        L.LOCAL, L.token, B.stream_and_save = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def t65_picture_end_and_ov_cta():
     """2026-12-02 Overruled: a YouTube copy whose PICTURE stops before its sound gave videos with layout + voice but no footage:
     the picture end is measured and only that part is planned. CTAs alternate SUBSCRIBE / COMMENT every 3 min."""
@@ -3149,6 +3188,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(66, "case library: 5 categories, claim once, section runs", t66_case_library)
     check(65, "footage never missing (picture end) + Overruled CTAs", t65_picture_end_and_ov_cta)
     check(64, "a case is not lost over title / overlay rules only", t64_soft_packaging_kept)
     check(63, "brain stub reply (no cases) never crashes the run", t63_brain_stub_reply)

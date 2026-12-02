@@ -31,6 +31,10 @@ def build_run_command(python, url_or_path, style, mode, options=None, script=Non
     if mode == "download":                     # download only (tools/download_only.py): no style, brain or render options
         return ([str(python), str(ROOT / "tools" / "download_only.py"), str(url_or_path)] + (["--queued"] if o.get("queued") else [])
                 + (["--max-height", str(int(o["max_height"]))] if str(o.get("max_height", "")).isdigit() else []))
+    if mode == "index":                        # case library: list the cases of streams / a channel (tools/library.py)
+        u = str(url_or_path)
+        chan = "/@" in u or "/channel/" in u or "/c/" in u or u.rstrip("/").endswith("/streams")
+        return [str(python), str(ROOT / "tools" / "library.py")] + (["--channel", u] if chan else [u])
     cmd = [str(python), str(script or (ROOT / "run_stream.py"))]
     cmd += [str(url_or_path)] if is_link(url_or_path) else ["--local", str(url_or_path)]
     if o.get("brain"):
@@ -52,6 +56,8 @@ def build_run_command(python, url_or_path, style, mode, options=None, script=Non
         cmd.append("--no-watermark")
     if not o.get("cleanup", True):
         cmd.append("--keep-source")
+    if o.get("section"):
+        cmd += ["--section", str(o["section"])]
     if o.get("only"):
         cmd += ["--only", ",".join(str(n) for n in o["only"])]
     return cmd

@@ -323,3 +323,13 @@ def words_in(segs, a, b):
 def text_in(segs, a, b, limit=None):
     t = " ".join(s["text"] for s in segs if a <= s["start"] < b)
     return t if not limit else t[:limit]
+
+
+def shift(segs, a, b):
+    """Segments inside [a, b] of a stream, moved so a = 0:00 (case library: one case cut from a whole-stream transcript)."""
+    out = []
+    for s in segs:
+        if s["end"] <= a or s["start"] >= b:
+            continue
+        out.append(dict(s, start=max(0.0, s["start"] - a), end=min(b, s["end"]) - a))
+    return out

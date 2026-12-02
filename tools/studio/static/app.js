@@ -8,7 +8,7 @@ const ICON = {
   play: '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
   folder: '<svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7h6l2 2h10v10H3z"/></svg>',
 };
-const MODES = { "30": "30 min videos", "60": "1 hour videos", all: "One video per case", clips: "Clips + editor guide", asis: "As-is re-edit", download: "Download only", dossier: "Dossier (one defendant, several hearings)" };
+const MODES = { "30": "30 min videos", "60": "1 hour videos", all: "One video per case", clips: "Clips + editor guide", asis: "As-is re-edit", download: "Download only", index: "Index cases (library)", dossier: "Dossier (one defendant, several hearings)" };
 const STAGES = ["Download", "Transcript", "Plan", "Render", "Finish"];
 
 async function api(path, body) {
@@ -31,7 +31,7 @@ const shortUrl = (u) => isLink(u) ? u.replace(/^https?:\/\/(www\.)?/, "").slice(
 function route() {
   S.view = (location.hash || "#queue").slice(1) || "queue";
   document.querySelectorAll(".navlink").forEach((a) => a.classList.toggle("on", a.dataset.view === S.view));
-  if (S.view === "library") loadLibrary(); else if (S.view === "settings") loadSettings(); else render();
+  if (S.view === "library") loadLibrary(); else if (S.view === "cases") loadCases(); else if (S.view === "settings") loadSettings(); else render();
 }
 window.addEventListener("hashchange", route);
 
@@ -52,6 +52,7 @@ function render() {
   if (S.view === "new") return renderNew();
   if (S.view === "library") return renderLibrary();
   if (S.view === "download") return renderDownload();
+  if (S.view === "cases") return CL.data ? renderCases() : loadCases();
   if (S.view === "settings") return S.settings ? null : loadSettings();
   return renderQueue();
 }
@@ -120,7 +121,7 @@ function jobRow(j) {
   }
   return `<tr class="${j.status === "failed" || j.status === "partial" ? "failed" : ""}">
     <td><div class="rowtitle">${esc(j.title || shortUrl(j.url))}</div>${sub}</td>
-    <td>${j.mode === "download" ? "—" : esc(styleName(j.style))}</td><td>${esc(MODES[j.mode] || j.mode)}</td><td>${statusChip(j)}${tk ? `<div class="took">⏱ ${tk}</div>` : ""}</td>
+    <td>${j.mode === "download" || j.mode === "index" ? "—" : esc(styleName(j.style))}</td><td>${esc(MODES[j.mode] || j.mode)}</td><td>${statusChip(j)}${tk ? `<div class="took">⏱ ${tk}</div>` : ""}</td>
     <td><span class="actions">${act}</span></td></tr>`;
 }
 function renderQueue() {
@@ -393,6 +394,73 @@ async function addDownloads() {
   const urls = urlsOf(DL.text).filter(isLink); if (!urls.length) return;
   const r = await api("/api/jobs", { urls, style: "", mode: "download", options: { max_height: DL.height } });
   toast(`${(r.added || []).length} download(s) added to the queue`); DL.text = ""; location.hash = "#queue"; await refresh();
+}
+
+/* ------------------------------------------------------------------ case library (2026-12-02) */
+const CL = { data: null, cat: "", free: true, q: "", text: "", style: "", editor: (() => { try { return localStorage.getItem("hl_editor") || ""; } catch (e) { return ""; } })() };
+async function loadCases() {
+  if (!CL.data) $("view").innerHTML = `<header class="top"><h1>Case library</h1></header><div class="empty">Loading the library...</div>`;
+  if (!S.styles.length) S.styles = await api("/api/styles");
+  CL.data = await api("/api/cases"); if (S.view === "cases") renderCases();
+}
+function renderCases() {
+  const d = CL.data || { rows: [], categories: [] };
+  const all = d.rows || [];
+  const rows = all.filter((r) => (!CL.cat || r.category === CL.cat) && (!CL.free || !r.claim) &&
+    (!CL.q || (r.name + " " + r.charge + " " + r.sub + " " + r.story).toLowerCase().includes(CL.q.toLowerCase())))
+    .sort((a, b) => b.score - a.score);
+  const count = (c) => all.filter((r) => r.category === c && !r.claim).length;
+  const links = urlsOf(CL.text).filter(isLink);
+  if (!CL.style && S.styles.length) CL.style = S.styles[0].id;
+  $("view").innerHTML = `
+  <header class="top"><h1>Case library</h1><span class="muted small">${d.shared ? "Shared on GitHub (" + esc(d.repo) + ")" : "This PC only - add the GitHub library key in Settings to share with every PC"} · ${d.streams || 0} streams · ${all.length} cases · ${all.filter((r) => !r.claim).length} free</span></header>
+  <div class="content"><section class="col-main">
+    ${d.error ? `<section class="card"><b class="badtext">${esc(d.error)}</b></section>` : ""}
+    <section class="card">
+      <b>Add streams to the library</b>
+      <span class="small muted">Paste livestream links (one per line) or ONE channel link (all its past livestreams are listed). Captions are read, the brain lists every case and its 5 categories. Nothing is downloaded or rendered.</span>
+      <textarea class="links" id="cllinks" placeholder="https://www.youtube.com/watch?v=...  or  https://www.youtube.com/@channel">${esc(CL.text)}</textarea>
+      <div class="actions" style="justify-content:flex-start"><button class="btn primary" onclick="addIndex()" ${links.length ? "" : "disabled"}>Index ${links.length || ""} link${links.length === 1 ? "" : "s"}</button>
+        <button class="btn" onclick="CL.data=null;loadCases()">Refresh</button></div>
+    </section>
+    <section class="card">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <div class="seg" role="radiogroup" aria-label="Category"><button type="button" role="radio" aria-checked="${!CL.cat}" onclick="CL.cat='';renderCases()">All</button>${(d.categories || []).map((c) =>
+          `<button type="button" role="radio" aria-checked="${CL.cat === c}" onclick="CL.cat=${esc(JSON.stringify(c))};renderCases()">${esc(c)} <span class="muted">${count(c)}</span></button>`).join("")}</div>
+        <label class="small"><input type="checkbox" ${CL.free ? "checked" : ""} onchange="CL.free=this.checked;renderCases()"> only free cases</label>
+        <input id="clq" placeholder="search name / charge" value="${esc(CL.q)}" style="flex:1;min-width:140px">
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <span class="small">Make in style</span><select id="clstyle" onchange="CL.style=this.value">${S.styles.map((s) => `<option value="${esc(s.id)}" ${s.id === CL.style ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select>
+        <span class="small">Editor</span><input id="cleditor" value="${esc(CL.editor)}" placeholder="your name" style="width:140px">
+      </div>
+      <table class="tbl"><thead><tr><th>Score</th><th>Case</th><th>Category</th><th>Length</th><th>Stream</th><th></th></tr></thead><tbody>
+      ${rows.slice(0, 300).map((r) => `<tr>
+        <td><b>${r.score}</b></td>
+        <td><b>${esc(r.name)}</b> · ${esc(r.charge)}<div class="small muted">${esc(r.story)}</div></td>
+        <td>${esc(r.category)}<div class="small muted">${esc(r.sub)}</div></td>
+        <td class="mono">${esc(r.in)}<br>${r.minutes} min</td>
+        <td class="small"><a href="${esc(r.link)}" target="_blank" rel="noopener">${esc((r.title || r.stream).slice(0, 50))}</a><div class="muted">${esc(r.date)}</div></td>
+        <td>${r.claim ? `<span class="chip ok">✓ ${esc(styleName(r.claim.style))}</span><div class="small muted">${esc(r.claim.editor || r.claim.pc || "")}</div>`
+          : `<button class="btn primary" onclick="makeCase(${esc(JSON.stringify(r.id))})">Make video</button>`}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No cases here yet.</td></tr>`}
+      </tbody></table>${rows.length > 300 ? `<span class="small muted">First 300 of ${rows.length} - pick a category or search.</span>` : ""}
+    </section></section></div>`;
+  const ta = $("cllinks"); ta.addEventListener("input", () => { CL.text = ta.value; clearTimeout(renderCases.t);
+    renderCases.t = setTimeout(() => { const pos = ta.selectionStart; renderCases(); const t2 = $("cllinks"); t2.focus(); t2.setSelectionRange(pos, pos); }, 500); });
+  const q = $("clq"); q.addEventListener("input", () => { CL.q = q.value; clearTimeout(renderCases.q);
+    renderCases.q = setTimeout(() => { const pos = q.selectionStart; renderCases(); const q2 = $("clq"); q2.focus(); q2.setSelectionRange(pos, pos); }, 400); });
+  $("cleditor").addEventListener("change", (e) => { CL.editor = e.target.value.trim(); try { localStorage.setItem("hl_editor", CL.editor); } catch (x) {} });
+}
+async function addIndex() {
+  const urls = urlsOf(CL.text).filter(isLink); if (!urls.length) return;
+  const r = await api("/api/jobs", { urls, style: "", mode: "index", options: {} });
+  toast(`${(r.added || []).length} index job(s) added to the queue`); CL.text = ""; location.hash = "#queue"; await refresh();
+}
+async function makeCase(id) {
+  if (!CL.editor) { toast("Write your name in Editor first"); return; }
+  const r = await api("/api/cases/make", { id, style: CL.style, editor: CL.editor, options: { voice: true, watermark: true, cleanup: true } });
+  if (!r.ok) { toast(r.error || "failed"); CL.data = null; return loadCases(); }
+  toast("Claimed - only this case is in the queue"); CL.data = null; location.hash = "#queue"; await refresh();
 }
 
 /* ------------------------------------------------------------------ settings: API keys + media library */

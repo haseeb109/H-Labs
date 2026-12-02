@@ -175,7 +175,7 @@ class Studio:
             pass
         # the same stream waits in the queue again (another style / mode): keep its download for that job instead of deleting
         # it and downloading it again (2026-11-25: six styles of one stream = six downloads); the last job cleans up as usual
-        if any(x is not j and x.get("status") == "queued" and x.get("url") == j["url"] and x.get("mode") not in ("download", "dossier")
+        if any(x is not j and x.get("status") == "queued" and x.get("url") == j["url"] and x.get("mode") not in ("download", "dossier", "index")
                for x in self.jobs):
             o = dict(o, cleanup=False)
         from ucf.runspec import build_run_command
@@ -576,6 +576,35 @@ def library(limit=30):
     return runs
 
 
+# ------------------------------------------------------------------ Case library (2026-12-02)
+def cases_get():
+    from ucf import library as L
+    try:
+        streams, claims = L.load_all()
+    except L.LibraryError as e:
+        return {"error": str(e), "rows": [], "categories": list(L.CATEGORIES)}
+    return {"rows": L.table(streams, claims), "categories": list(L.CATEGORIES), "shared": L.shared(), "repo": L.repo(),
+            "streams": len(streams)}
+
+
+def case_make(studio, d):
+    """Claim the case (atomic on GitHub), then queue ONLY its part in the chosen style. Taken -> nothing is queued."""
+    from ucf import library as L
+    from ucf.access import pc_name
+    cid, style = str(d.get("id") or ""), str(d.get("style") or "")
+    if style not in {s["id"] for s in styles()}:
+        return {"ok": False, "error": "choose a style"}
+    streams, claims = L.load_all()
+    row = next((r for r in L.table(streams, claims) if r["id"] == cid), None)
+    if not row:
+        return {"ok": False, "error": "case not found - refresh"}
+    if not L.claim(cid, style, str(d.get("editor") or "")[:40], pc_name()):
+        return {"ok": False, "error": "someone already took this case - refresh"}
+    opts = dict(d.get("options") or {}, section=f"{row['in']}-{row['out']}")
+    ids = studio.add([row["url"]], style, "asis", opts)
+    return {"ok": True, "added": ids}
+
+
 def _safe_out(rel):
     p = (OUT / unquote(rel)).resolve()
     if OUT.resolve() not in p.parents and p != OUT.resolve():
@@ -619,6 +648,8 @@ KEY_SPECS = [
     {"id": "openai", "label": "OpenAI (optional brain)", "file": "openai.env", "var": "OPENAI_API_KEY", "need": False, "help": ""},
     {"id": "github", "label": "GitHub (send to developer)", "file": "github.env", "var": "GITHUB_REPORT_TOKEN", "need": False,
      "help": "Fine-grained token: only the reports repo, Issues read + write."},
+    {"id": "github_library", "label": "GitHub (case library)", "file": "github_library.env", "var": "GITHUB_LIBRARY_TOKEN",
+     "need": False, "help": "Fine-grained token: only the library repo, Contents read + write. Shares the case library + claims."},
 ]
 KEY_DIR = Path.home() / ".config" / "umf"
 STOCK_LOG = STATE / "stock_fetch.log"
@@ -1023,6 +1054,8 @@ def make_handler(studio):
                     return self._send(200, styles())
                 if u.path == "/api/library":
                     return self._send(200, library())
+                if u.path == "/api/cases":
+                    return self._send(200, cases_get())
                 if u.path == "/api/settings":
                     return self._send(200, settings_get())
                 if u.path == "/api/access":
@@ -1098,6 +1131,11 @@ def make_handler(studio):
                         return self._send(200, settings_set(d))
                     except (ValueError, OSError) as e:
                         return self._send(400, {"error": str(e)[:200]})
+                if u.path == "/api/cases/make":
+                    try:
+                        return self._send(200, case_make(studio, d))
+                    except Exception as e:   # noqa - GitHub down / token wrong: say so on the page
+                        return self._send(200, {"ok": False, "error": str(e)[:300]})
                 if u.path == "/api/report":
                     return self._send(200, send_report(studio, d.get("ids") or []))
                 if u.path == "/api/stock":
@@ -1110,7 +1148,7 @@ def make_handler(studio):
                 if u.path == "/api/jobs":
                     urls = [x.strip().strip('"') for x in d.get("urls") or [] if x.strip()]
                     # every mode the front end offers (asis + download were silently turned into "all" before, 2026-11-21)
-                    mode = d.get("mode") if d.get("mode") in ("30", "60", "all", "clips", "asis", "download") else "all"
+                    mode = d.get("mode") if d.get("mode") in ("30", "60", "all", "clips", "asis", "download", "index") else "all"
                     ids = {s["id"] for s in styles()}
                     style = d.get("style") if d.get("style") in ids else next(iter(sorted(ids)), "trial_tales")
                     return self._send(200, {"added": studio.add(urls, style, mode, d.get("options") or {})})
