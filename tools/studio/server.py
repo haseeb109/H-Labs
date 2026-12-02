@@ -647,7 +647,7 @@ REPORT_DIR = STATE / "reports"
 _SECRET = re.compile(r"(?i)((?:api[_-]?key|token|secret|authorization|bearer|password)\W{0,3})[A-Za-z0-9_\-.:/+=]{8,}|"
                      r"\b(?:sk|ghp|github_pat|gho|xox[bp])[-_][A-Za-z0-9_\-]{10,}")
 _PC_HINTS = re.compile(r"(?i)no module named|is not recognized|not found on this pc|no space|disk|permission denied|access is denied|"
-                       r"winerror|nvenc|cuda|cudnn|driver|vram|out of memory|getaddrinfo|timed out|connection (?:reset|refused|aborted)|"
+                       r"winerror|(?:nvenc|cuda|cudnn|driver|vram)\W.{0,40}(?:error|fail|not (?:found|available)|missing)|out of memory|getaddrinfo|timed out|connection (?:reset|refused|aborted)|"
                        r"ssl|proxy|missing key|key (?:missing|refused)|401|403 forbidden")
 
 
@@ -692,7 +692,7 @@ def build_report(studio, jobs):
              f"**Encoder:** {m.get('encoder', '?')}  |  **Decode:** {m.get('decode', '?')}  |  **Smoke test:** {smoke}", ""]
     for j in jobs:
         log = studio.job_log(j["id"])
-        k = guess_kind(" ".join([j.get("error", "")] + log[-60:]))
+        k = guess_kind("\n".join([j.get("error", "")] + log[-60:]))     # per line: an info line + a later word never pair up
         kinds.append(k)
         parts += [f"---\n### {j.get('style')} · {j.get('mode')} · {j.get('status')} · guess: {k.upper()}",
                   f"**Stream:** {j.get('title') or ''} {j.get('url')}", f"**Error:** {_redact(j.get('error') or '-')}",

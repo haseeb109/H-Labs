@@ -3010,6 +3010,36 @@ def t63_brain_stub_reply():
     return "a reply without cases is sent back, the best real plan is kept; Studio shows the traceback's cause"
 
 
+def t64_soft_packaging_kept():
+    """Report #4 (2026-12-02, Justice Served): an 18 min case was dropped after 9 brain calls although only title / overlay rules
+    were still broken. Such a case now keeps its video (rule-breaking overlays left out, titles flagged); case rules still block."""
+    import json as _json
+    from ucf import mode_all, config as CFG, validate as VAL
+    segs, lines, caseA, caseB, caseC, passA, video_obj = _t12_fixtures()
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        cfg = CFG.load(style="trial_tales")
+        cfg.update({"brain": "mock", "mode": "all", "title_system": "v10", "_mode_source": "cli", "brain_fallback": "",
+                    "max_repair_rounds": 0, "_source_file": "mock.mp4"})
+        v1 = video_obj(caseA, 1, "a", "13")
+        v1["titles"][0]["text"] = v1["titles"][0]["text"].replace("REFUSES", "SLAPS")    # T-04: not in the style's banks
+        (tmp / "a.json").write_text(_json.dumps(passA), encoding="utf-8")
+        (tmp / "b1.json").write_text(_json.dumps({"video": v1}), encoding="utf-8")
+        (tmp / "b2.json").write_text(_json.dumps({"video": video_obj(caseB, 2, "b", "6")}), encoding="utf-8")
+        cfg["mock_passA_replies"] = [str(tmp / "a.json")]
+        cfg["mock_passB_replies"] = [str(tmp / "b1.json"), str(tmp / "b2.json")]
+        (tmp / "w").mkdir()
+        plan, errs = mode_all.build_plan(segs, lines, "SCAN", 3300, cfg, lambda *m: None, tmp / "w")
+        assert not errs and len(plan["videos"]) == 2 and plan.get("soft_ok_cases") == [1], (errs, plan.get("soft_ok_cases"))
+        e2, w2 = VAL.validate(plan, 3300, segs, cfg)
+        assert not e2, e2[:3]
+        assert VAL.soft_only(["video 1 [karma]: T-04 x", "case 1 overlay 0:13:00 (fact): O-03 y"])
+        assert not VAL.soft_only(["video 1: vo1 is empty"]) and not VAL.soft_only(["case 1: C-02 phases must be monotonic"])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
+
+
 def t59_callout_vs_ruling():
     """2026-11-23 Bexar run: "the court is finding violations ... and cause number 49 true" (a ruling inside the case) was
     taken for a new case being called (C-04) and the whole video failed. Only a real call-out counts now."""
@@ -3098,6 +3128,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(64, "a case is not lost over title / overlay rules only", t64_soft_packaging_kept)
     check(63, "brain stub reply (no cases) never crashes the run", t63_brain_stub_reply)
     check(62, "private repo: each PC updates with its own key", t62_private_repo_access)
     check(61, "Studio: send failed runs to the developer (GitHub issue)", t61_send_to_developer)

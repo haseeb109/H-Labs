@@ -432,6 +432,15 @@ def _package_case(c, plan, judge, lines, stream_len, segs, cfg, ui, work, pass_b
         vobj, berrs = _pass_b_loop(c, _provider_cfg(cfg, fb), prompt_b, plan, judge, stream_len, segs, cfg,
                                    cui, work, tag="fb_")
         brain_used = fb
+    if vobj is not None and berrs and VAL.soft_only(berrs):
+        # only title / overlay rules are still broken: keep the video (overlays that break a rule are left out, the
+        # titles are marked for a check) instead of losing the whole case
+        bad_tc = {m.group(1) for e in berrs for m in [re.search(r"overlay (\S+) \(", e)] if m}
+        vobj["overlays"] = [o for o in (vobj.get("overlays") or []) if str(o.get("tc")) not in bad_tc]
+        plan.setdefault("soft_ok_cases", []).append(c["id"])
+        cui(f"  {c['name']}: packaging accepted with {len(berrs)} title / overlay rule warning(s) - check the titles before "
+            f"upload ({berrs[0][:90]})")
+        berrs = []
     if vobj is not None and not berrs:
         cui(f"  #{c['rank']} {c['name']}: packaging done")
     return vobj, berrs, brain_used

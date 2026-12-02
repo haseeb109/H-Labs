@@ -141,8 +141,29 @@ def doc_split(errs):
     return hard, soft
 
 
+# A case whose packaging still broke only title / overlay rules after every brain attempt is accepted (mode all,
+# plan["soft_ok_cases"]): an 18 min case was lost over one title without a CAPS word (2026-12-02, report #4).
+SOFT_RULE = re.compile(r"\]: T-\d\d|: T-\d\d |\bO-0\d\b")
+
+
+def soft_only(errs):
+    return bool(errs) and all(SOFT_RULE.search(e) for e in errs)
+
+
 def validate(plan, stream_len, segs=None, cfg=None):
     E, W = _validate(plan, stream_len, segs, cfg)
+    ok_ids = set((plan or {}).get("soft_ok_cases") or [])
+    if ok_ids:
+        vids = {str(v.get("n")) for v in plan.get("videos", []) if set(v.get("case_ids") or []) & ok_ids}
+        keep = []
+        for e in E:
+            m = re.match(r"(case|video) (\d+)\b", e)
+            if m and SOFT_RULE.search(e) and ((m.group(1) == "case" and int(m.group(2)) in ok_ids) or
+                                               (m.group(1) == "video" and m.group(2) in vids)):
+                W.append(f"(accepted - check before upload) {e}")
+            else:
+                keep.append(e)
+        E = keep
     if (cfg or {}).get("_renderer") == "doc":
         E, soft = doc_split(E)
         W = W + [f"(documentary style - not blocking) {e}" for e in soft]
