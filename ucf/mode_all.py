@@ -394,6 +394,14 @@ def _pass_b_once(c, pb, prompt_b, plan, judge, stream_len, segs, cfg, ui, work, 
         if cfg.get("_renderer") == "doc":         # documentary: fill / drop what the brain got wrong before judging it
             from . import doc_pack as DP
             DP.sanitize(vobj, c, plan["cases"], segs, cfg)
+        if isinstance(vobj, dict):                # timing is arithmetic: the script fixes it, the brain gets only wording back
+            _tmp = dict(c, overlays=vobj.get("overlays"))
+            _notes = VAL.fix_overlays(_tmp, segs, cfg)
+            if isinstance(vobj.get("overlays"), list):
+                vobj["overlays"] = _tmp["overlays"]
+            _h = VAL.fix_hook(vobj, c, segs, cfg)
+            if _notes or _h:
+                ui(f"  script fixed: " + "; ".join((_notes[:3] + ([_h] if _h else []))) + (" ..." if len(_notes) > 3 else ""))
         probe = {"n": c["rank"], "schema": "v10", **vobj, "case_ids": [c["id"]], "bridges": vobj.get("bridges", [])}
         _fill_titles(probe)          # title/backup_title exist in the final plan, so check them here (thumbnail rule)
         # Judge THIS case only: its overlays come from this reply (the overlay rules read case.overlays), and
@@ -446,7 +454,7 @@ def _package_case(c, plan, judge, lines, stream_len, segs, cfg, ui, work, pass_b
         cui(f"  {c['name']}: packaging incomplete ({str(why)[:90]}) - the video is made from the case document; "
             "check its title / description before upload")
         berrs = []
-    if vobj is not None and berrs and VAL.soft_only(berrs):
+    if vobj is not None and berrs and (VAL.soft_only(berrs) or not VAL.bundle_soft(berrs)[0]):
         # only title / overlay rules are still broken: keep the video (overlays that break a rule are left out, the
         # titles are marked for a check) instead of losing the whole case
         bad_tc = {m.group(1) for e in berrs for m in [re.search(r"overlay (\S+) \(", e)] if m}

@@ -39,6 +39,22 @@ def _best_of(d, cfg):
     return best_h, best_vbr
 
 
+def _best_codec(d, cfg):
+    """Codec family ('vp9' / 'avc1' / ...) of the highest-bitrate format at the best height (what the download should get)."""
+    h, _ = _best_of(d, cfg)
+    vids = [f for f in d.get("formats") or [] if f.get("vcodec") not in (None, "none") and int(f.get("height") or 0) == h
+            and not str(f.get("vcodec", "")).startswith("av01")]
+    if not vids:
+        return ""
+    f = max(vids, key=lambda f: float(f.get("vbr") or f.get("tbr") or 0))
+    return _family(f.get("vcodec"))
+
+
+def _family(codec):
+    c = str(codec or "").lower()
+    return "vp9" if c.startswith(("vp9", "vp09")) else "h264" if c.startswith(("avc", "h264")) else c.split(".")[0]
+
+
 def info(url, cfg):
     """Stream metadata. Some YouTube clients only list 360p (SABR), so the format list is read with the next strategy until one
     shows the minimum height (min_height, 720) - the best list seen is used."""
@@ -50,6 +66,7 @@ def info(url, cfg):
             continue
         dd = json.loads(r.stdout)
         h, vbr = _best_of(dd, cfg)
+        dd["_best_codec"] = _best_codec(dd, cfg)
         if d is None or h > best_h:
             d, best_h, best_vbr = dd, h, vbr
         if best_h >= int(cfg.get("min_height", 720)):
@@ -57,7 +74,7 @@ def info(url, cfg):
     if d is None:
         raise RuntimeError("yt-dlp could not read the URL:\n" + last_err[-1500:] + _hint(last_err) + ytdlp_note())
     return {"id": d["id"], "title": d.get("title", ""), "duration": float(d.get("duration") or 0),
-            "best_height": best_h, "best_kbps": round(best_vbr),
+            "best_height": best_h, "best_kbps": round(best_vbr), "best_codec": d.get("_best_codec", ""),
             "upload_date": d.get("upload_date", ""), "channel": d.get("channel", ""),
             "is_live": bool(d.get("is_live")), "was_live": bool(d.get("was_live")),
             "url": d.get("webpage_url", url)}
@@ -134,6 +151,15 @@ def probe_video(path):
         return 0, 0
 
 
+def _codec(path):
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name", "-of",
+                            "csv=p=0", str(path)], capture_output=True, text=True, timeout=60)
+        return r.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
 def worse_than_available(path, meta, min_height=720):
     """Reason string when a downloaded file is clearly below what YouTube offers for this stream, or below min_height (else '')."""
     bh, bk = int(meta.get("best_height") or 0), float(meta.get("best_kbps") or 0)
@@ -144,6 +170,10 @@ def worse_than_available(path, meta, min_height=720):
         return ""
     if h and h < bh - 10:
         return f"{h}p but YouTube has {bh}p"
+    # 2026-12-03: YouTube's listed bitrate of a format is a ceiling, not what a still Zoom picture really uses. The SAME format
+    # (same height + codec) at a lower real bitrate is the best copy there is - downloading it 3 times took 16 minutes.
+    if meta.get("best_codec") and _family(_codec(path)) == meta["best_codec"]:
+        return ""
     if h and vbr and bk and vbr < bk * 1000 * 0.6:
         return f"{vbr / 1e6:.2f} Mbps but YouTube has {bk / 1000:.2f} Mbps"
     return ""
@@ -165,8 +195,8 @@ def describe(path):
         h = int(st.get("height") or 0)
         low = bool(vbr) and h >= 700 and vbr < 900_000
         line = (f"source: {st.get('width')}x{h} {st.get('codec_name')} {fps:.0f}fps {vbr / 1e6:.2f} Mbps video"
-                + ("   <- LOW bitrate: this file looks soft. Delete it (work\\<id>\\source.mp4) and run again to re-download"
-                   " the best version" if low else ""))
+                + ("   <- low bitrate (normal for a still Zoom picture; the tool re-downloads by itself only when YouTube "
+                   "really has a better copy)" if low else ""))
         return line, low
     except (OSError, ValueError, subprocess.SubprocessError) as e:
         return f"source: could not read ({e})", False

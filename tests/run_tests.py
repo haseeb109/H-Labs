@@ -1138,7 +1138,7 @@ def t29_download_quality():
         subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=3", "-c:v", "libx264",
                         "-b:v", "400k", str(tmp / "low.mp4")], check=True)
         line, low = D.describe(tmp / "low.mp4")
-        assert low and "LOW bitrate" in line, line
+        assert low and "low bitrate" in line, line
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     # a refused full-quality download is not retried by every queued job of the same stream (2026-11-25: ~5 min each)
@@ -3045,6 +3045,43 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t68_timing_fixed_by_script():
+    """2026-12-03 HZWINDFWMN0: a 14 min case was lost over overlay times + a hook on 'reset' (the brain repeated them 9 times);
+    the same format downloaded 3 times (16 min) because YouTube's listed bitrate is a ceiling. The script fixes timing itself."""
+    from ucf import validate as VAL, download as D
+    segs = [{"start": float(t), "end": float(t + 5), "text": ("we will reset this" if t < 2400 else "you violated probation twice, ten years")}
+            for t in range(2085, 2938, 5)]
+    case = {"id": 2, "in": "0:34:45", "out": "0:48:58", "status": "used", "ruling_tc": "0:47:00",
+            "overlays": [{"kind": "coming_up", "tc": "0:35:20", "text": "Wait for it", "ref_tc": "0:35:30"},
+                         {"kind": "fact", "tc": "0:37:00", "text": "x"},                      # too close -> dropped
+                         {"kind": "watch", "tc": "0:41:00", "text": "Why? " + "w " * 30},
+                         {"kind": "fact", "tc": "0:48:50", "text": "late"}]}
+    notes = VAL.fix_overlays(case, segs, {})
+    tcs = [o["tc"] for o in case["overlays"]]
+    assert tcs[0] == "0:35:25" and "0:37:00" not in tcs and tcs[-1] == "0:48:28", tcs
+    assert all("?" not in o["text"] and len(o["text"].split()) <= 20 for o in case["overlays"]), case["overlays"]
+    E, W = [], []
+    from ucf import validate_v10 as V10
+    V10.check_overlays(case, segs, {}, E, W)
+    assert not [e for e in E if "O-02" in e or "O-03 overlays less" in e or "O-05" in e or "O-04" in e], E
+    v = {"hook": {"in": "0:36:00", "out": "0:36:12", "headline": "x"}}
+    note = VAL.fix_hook(v, case, segs, {})
+    ha, hb = parse_tc(v["hook"]["in"]), parse_tc(v["hook"]["out"])
+    assert note and 10 <= hb - ha <= 15.5 and ha >= parse_tc("0:34:45") + 0.4 * 853 - 1, (note, v)
+    assert "reset" not in " ".join(s["text"] for s in segs if ha - 0.5 <= s["start"] < hb)
+    assert VAL.fix_hook(v, case, segs, {}) == ""                                          # a valid hook is kept
+    old = D._codec, D.probe_video
+    try:
+        D._codec, D.probe_video = (lambda p: "vp9"), (lambda p: (720, 470_000))
+        assert D.worse_than_available("x", {"best_height": 720, "best_kbps": 1750, "best_codec": "vp9"}) == ""
+        D._codec = lambda p: "h264"
+        assert "Mbps" in D.worse_than_available("x", {"best_height": 720, "best_kbps": 1750, "best_codec": "vp9"})
+    finally:
+        D._codec, D.probe_video = old
+    src = (ROOT / "ucf" / "mode_all.py").read_text(encoding="utf-8")
+    assert "VAL.fix_overlays" in src and "VAL.fix_hook" in src
+
+
 def t67_bundle_plan_repairs():
     """2026-12-03 (30 min mode): phases out of order + a case without a chapter are fixed by the script; wording rules (title
     T-xx, VO word count, shared bridge words) no longer stop a long video after every brain round; a saved plan with null
@@ -3218,6 +3255,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(68, "timing fixed by the script (overlays, hook) + no 3x download of the same format", t68_timing_fixed_by_script)
     check(67, "30/60 min plan: script repairs + wording rules never stop the video", t67_bundle_plan_repairs)
     check(66, "case library: 5 categories, claim once, section runs", t66_case_library)
     check(65, "footage never missing (picture end) + Overruled CTAs", t65_picture_end_and_ov_cta)

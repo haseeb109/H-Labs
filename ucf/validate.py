@@ -162,7 +162,7 @@ def bundle_soft(errs):
     return hard, [e for e in errs if BUNDLE_SOFT.search(e)]
 
 
-def autofix(plan):
+def autofix(plan, segs=None, cfg=None):
     """Mechanical repairs the brain keeps getting wrong (no wording changed) -> list of notes.
     - C-02 phases out of time order: sorted by time
     - a case of a video with no chapter: one chapter at its IN (labelled from the case) when the video has room (<= 8)"""
@@ -206,6 +206,16 @@ def autofix(plan):
             chs.sort(key=lambda ch: (ids.index(owner(ch)) if owner(ch) in ids else 99, parse_tc(ch.get("tc"))))
         except (AttributeError, TypeError, ValueError):
             pass
+    if segs:
+        for c in cases:
+            if c.get("status") == "used":
+                notes += [f"case {c.get('id')}: {n}" for n in fix_overlays(c, segs, cfg or {})]
+        for v in plan.get("videos") or []:
+            ids = [i for i in (v.get("case_ids") or []) if i in by_id] if isinstance(v, dict) else []
+            if ids:
+                h = fix_hook(v, by_id[ids[0]], segs, cfg or {})
+                if h:
+                    notes.append(f"video {v.get('n')}: {h}")
     return notes
 
 
@@ -217,7 +227,7 @@ def validate(plan, stream_len, segs=None, cfg=None):
         keep = []
         for e in E:
             m = re.match(r"(case|video) (\d+)\b", e)
-            if m and SOFT_RULE.search(e) and ((m.group(1) == "case" and int(m.group(2)) in ok_ids) or
+            if m and (SOFT_RULE.search(e) or BUNDLE_SOFT.search(e)) and ((m.group(1) == "case" and int(m.group(2)) in ok_ids) or
                                                (m.group(1) == "video" and m.group(2) in vids)):
                 W.append(f"(accepted - check before upload) {e}")
             else:
@@ -736,3 +746,103 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         "unmapped": plan["_unmapped"],
     }
     return E, W
+
+
+# ---------------------------------------------------------------- script repairs of TIMING (2026-12-03)
+# HZWINDFWMN0 (Justice Served): a 14 min case was lost after 3 fresh attempts x 3 repair rounds - every round the brain sent
+# the same overlay times (O-02 window, O-03 spacing) and a hook on "reset". Timing is arithmetic, not writing: the script
+# fixes it before the validator judges the reply, so the brain only gets the wording problems back.
+def fix_overlays(case, segs, cfg):
+    """case["overlays"] repaired in place: tc pulled into IN+40..OUT-30, too-close / same-kind-in-a-row ones dropped,
+    over-long text cut, emoji / stray '?' removed, coming_up ref_tc moved into the case, unfindable evidence cleared.
+    -> list of notes."""
+    ovs = case.get("overlays")
+    if not isinstance(ovs, list) or not ovs:
+        return []
+    notes = []
+    try:
+        a, b = parse_tc(case["in"]), parse_tc(case["out"])
+    except (KeyError, TypeError, ValueError):
+        return []
+    ocfg = cfg.get("overlays") or {}
+    gap = float(ocfg.get("min_gap_s", 180))
+    look = "ov" if cfg.get("_look") == "ov" else "tt"
+    kinds = {"fact", "coming_up", "so_far", "watch", "verdict_q"} | ({"take"} if look == "ov" else set())
+    ctext = " ".join(s["text"] for s in segs if a - 1 <= s["start"] <= b + 1) if segs else ""
+    lo, hi = a + 40, b - 30
+    keep = []
+    for o in sorted((o for o in ovs if isinstance(o, dict)), key=lambda o: _sec(o.get("tc"), 0)):
+        if o.get("kind") not in kinds or _sec(o.get("tc")) is None or hi <= lo:
+            notes.append(f"overlay {o.get('tc')} dropped (kind / time unusable)")
+            continue
+        t = min(max(_sec(o["tc"]), lo), hi)
+        if t != _sec(o["tc"]):
+            notes.append(f"overlay {o['tc']} moved to {fmt_tc(t)}")
+            o["tc"] = fmt_tc(t)
+        if keep and (t - _sec(keep[-1]["tc"]) < gap or keep[-1].get("kind") == o.get("kind")):
+            notes.append(f"overlay {o['tc']} ({o.get('kind')}) dropped (too close to / same kind as the one before)")
+            continue
+        maxw = 26 if o["kind"] == "take" else int(ocfg.get("max_words", 20))
+        words = str(o.get("text") or "").split()
+        txt = " ".join(words[:maxw])
+        txt = EMOJI.sub("", txt)
+        if o["kind"] != "verdict_q":
+            txt = txt.replace("?", "")
+        o["text"] = txt.strip()
+        if o["kind"] == "coming_up" and o.get("ref_tc") is not None:
+            rt = _sec(o.get("ref_tc"))
+            if rt is None or not (t + 45 <= rt <= b):
+                o["ref_tc"] = fmt_tc(min(b, t + 45)) if t + 45 <= b else None
+        if o.get("evidence") and ctext and not V10.quote_in_transcript(o["evidence"], ctext):
+            o["evidence"] = ""
+        keep.append(o)
+    if len(keep) != len(ovs) or notes:
+        case["overlays"] = keep
+    return notes
+
+
+def _sec(v, default=None):
+    try:
+        return parse_tc(v)
+    except (TypeError, ValueError, AttributeError):
+        return default
+
+
+def fix_hook(v, lead, segs, cfg):
+    """Hook missing / wrong length / outside the back 60% / on banned words -> the script picks the best clean window itself
+    (most words, no banned phrase, nearest the ruling). The brain's own hook is kept when it is valid. -> note or ''."""
+    if not segs or not isinstance(v, dict):
+        return ""
+    hk = v.get("hook") if isinstance(v.get("hook"), dict) else {"headline": v.get("hook") if isinstance(v.get("hook"), str) else ""}
+    la, lb = _sec(lead.get("in")), _sec(lead.get("out"))
+    if la is None or lb is None:
+        return ""
+    hmin, hmax = float(cfg.get("hook_min", 10)), float(cfg.get("hook_max", 15))
+    floor = la + 0.4 * (lb - la)
+
+    def clean(x, y):
+        txt = " ".join(s["text"] for s in segs if x - 0.5 <= s["start"] < y).lower()
+        return txt if not any(re.search(p, txt) for p in HOOK_BANNED) else None
+
+    ha, hb = _sec(hk.get("in")), _sec(hk.get("out"))
+    if ha is not None and hb is not None and hmin - 0.4 <= hb - ha <= hmax + 0.5 and ha >= floor - 1 and hb <= lb + 1 \
+            and clean(ha, hb) is not None:
+        return ""
+    target = _sec(lead.get("ruling_tc")) or (floor + lb) / 2
+    best = None
+    starts = sorted({s["start"] for s in segs if floor <= s["start"] <= lb - hmin})
+    for x in starts:
+        y = min(x + (hmin + hmax) / 2, lb)
+        if y - x < hmin:
+            continue
+        txt = clean(x, y)
+        if txt is None:
+            continue
+        score = len(txt.split()) - abs(x - target) / 30.0
+        if best is None or score > best[0]:
+            best = (score, x, y)
+    if not best:
+        return ""
+    hk.update({"in": fmt_tc(best[1]), "out": fmt_tc(best[2])})
+    v["hook"] = hk
+    return f"hook set by the script to {hk['in']}-{hk['out']} (the brain's was {'missing' if ha is None else 'not usable'})"

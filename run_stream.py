@@ -751,7 +751,7 @@ def stage_plan(R):
             errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
             ui(f"  boundary refinement skipped: {cause(e)} - the brain's case OUT times are used as they are")
     if R.mode != "all" and errs:
-        for n in VAL.autofix(R.plan):
+        for n in VAL.autofix(R.plan, R.segs, R.cfg):
             ui(f"  fixed by the script: {n}")
         errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
         _hard, _soft = VAL.bundle_soft(errs)

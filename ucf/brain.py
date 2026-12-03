@@ -459,7 +459,7 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
             msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             plan = None
             continue
-        for n in VAL.autofix(plan):
+        for n in VAL.autofix(plan, segs, cfg):
             ui(f"  fixed by the script: {n}")
         errs, warns = VAL.validate(plan, stream_len, segs, cfg)
         if not errs:
