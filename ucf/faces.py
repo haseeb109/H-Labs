@@ -46,7 +46,19 @@ def _detector():
         det = None
         _DET["why"] = f"{type(e).__name__}: {str(e).splitlines()[0][:120] if str(e) else ''}"
     _DET["d"] = det
+    if det:
+        import atexit
+        atexit.register(_close)      # closed while Python still runs (else mediapipe prints a TypeError at exit)
     return det
+
+
+def _close():
+    d = _DET.pop("d", None)
+    try:
+        if d:
+            d[1].close()
+    except Exception:  # noqa - exit clean-up only
+        pass
 
 
 def available():

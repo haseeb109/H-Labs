@@ -625,6 +625,17 @@ def stage_plan(R):
     lines = transcript.compact_lines(R.segs)
     prompt = brain.build_prompt(inputs, R.scan_text, lines, R.carried, R.cfg)
     (R.work / "prompt_for_claude.txt").write_text(prompt, encoding="utf-8")
+    if R.plan_path.exists() and not R.a.plan:
+        # a plan saved by an older / broken run (2026-12-03: "cases" and "videos" were null) is set aside, the brain plans again
+        from ucf import schema as _SC
+        try:
+            _bad = _SC.check_plan(json.loads(R.plan_path.read_text(encoding="utf-8")))
+        except ValueError:
+            _bad = ["not valid JSON"]
+        if any(b.startswith("plan:") or b == "not valid JSON" for b in (x.removeprefix("ERROR: ") for x in _bad)):
+            _aside = R.plan_path.with_suffix(".bad.json")
+            os.replace(R.plan_path, _aside)
+            ui(f"the saved plan was broken ({_bad[0].removeprefix('ERROR: ')}) - kept as {_aside.name}, the brain plans again")
     if not R.plan_path.exists():
         if R.mode == "all":
             if os.environ.get("HL_PASSA_REPLY"):       # resume: replay a saved Pass A reply, live Pass B
@@ -728,9 +739,10 @@ def stage_plan(R):
             import copy
             from ucf import boundary as BD
             snapshot = copy.deepcopy(R.plan)
+            _before = len(VAL.bundle_soft(errs)[0])          # wording rules do not count: they were there before
             BD.refine_plan(R.plan, R.evidence, R.video_path, R.cfg, R.work, ui)
             errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
-            if errs:
+            if len(VAL.bundle_soft(errs)[0]) > _before:
                 R.plan = snapshot
                 errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
                 ui("boundary refinement reverted (introduced validation errors)")
@@ -738,6 +750,15 @@ def stage_plan(R):
             R.plan = snapshot
             errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
             ui(f"  boundary refinement skipped: {cause(e)} - the brain's case OUT times are used as they are")
+    if R.mode != "all" and errs:
+        for n in VAL.autofix(R.plan):
+            ui(f"  fixed by the script: {n}")
+        errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
+        _hard, _soft = VAL.bundle_soft(errs)
+        if _soft and not _hard:
+            ui(f"  {len(_soft)} wording rule(s) still broken after every brain round - video kept, listed in the plan report "
+               "as 'check before upload'")
+            errs, warns = [], warns + [f"(accepted - check before upload) {e}" for e in _soft]
     if not isinstance(R.plan.get("cases"), list) or not isinstance(R.plan.get("videos"), list):
         sys.exit(f"STOP: the brain's plan has no cases / videos list (it answered with something else) - press Retry; "
                  f"if it happens again send this log. Replies: work/{R.sid}/brain_reply_*.txt")

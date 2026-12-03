@@ -2801,26 +2801,31 @@ def t54_casedoc_and_engage():
         # a real PDF (made here) with personal data
         from PIL import Image, ImageDraw
         pdf = tmp / "rec.pdf"
-        r = subprocess.run(["python", "-c", "import pypdfium2"], capture_output=True)
-        im = Image.new("RGB", (850, 1100), "white")
-        im.save(tmp / "blank.pdf")
-        txt = "STATE OF TEXAS v. SUMMER DIAZ\nPhone (210) 555-0147  DOB: 04/12/1997\nThe defendant is placed on deferred adjudication."
-        subprocess.run(["python", "-c", f"""
-import pypdfium2.raw as R, ctypes
-doc=R.FPDF_CreateNewDocument(); page=R.FPDFPage_New(doc,0,612,792)
-font=R.FPDFText_LoadStandardFont(doc,b'Helvetica')
-for i,line in enumerate({txt!r}.split('\\n')):
-    o=R.FPDFPageObj_CreateTextObj(doc,font,12.0)
-    w=(line+'\\0').encode('utf-16-le'); R.FPDFText_SetText(o,ctypes.cast(ctypes.c_char_p(w),R.FPDF_WIDESTRING))
-    R.FPDFPageObj_Transform(o,1,0,0,1,60,700-i*24); R.FPDFPage_InsertObject(page,o)
-R.FPDFPage_GenerateContent(page)
-import pypdfium2 as P
-d=P.PdfDocument(doc); d.save({str(pdf)!r})
-"""], check=True)
-        assert "555-0147" in C.pdf_page_text(pdf)
-        a, b, rep = C.record_card(pdf, tmp / "r", highlights=["deferred adjudication", "not on page"])
-        assert any("2 redaction" in x for x in rep) and any("not on page" in x for x in rep), rep
-        assert a.read_bytes() != b.read_bytes()
+        try:                                     # optional (court record PDFs only): not every PC has it
+            import pypdfium2  # noqa: F401
+            has_pdf = True
+        except ImportError:
+            has_pdf = False
+        if has_pdf:
+            im = Image.new("RGB", (850, 1100), "white")
+            im.save(tmp / "blank.pdf")
+            txt = "STATE OF TEXAS v. SUMMER DIAZ\nPhone (210) 555-0147  DOB: 04/12/1997\nThe defendant is placed on deferred adjudication."
+            subprocess.run([sys.executable, "-c", __import__("textwrap").dedent(f"""
+    import pypdfium2.raw as R, ctypes
+    doc=R.FPDF_CreateNewDocument(); page=R.FPDFPage_New(doc,0,612,792)
+    font=R.FPDFText_LoadStandardFont(doc,b'Helvetica')
+    for i,line in enumerate({txt!r}.split('\\n')):
+        o=R.FPDFPageObj_CreateTextObj(doc,font,12.0)
+        w=(line+'\\0').encode('utf-16-le'); R.FPDFText_SetText(o,ctypes.cast(ctypes.c_char_p(w),R.FPDF_WIDESTRING))
+        R.FPDFPageObj_Transform(o,1,0,0,1,60,700-i*24); R.FPDFPage_InsertObject(page,o)
+    R.FPDFPage_GenerateContent(page)
+    import pypdfium2 as P
+    d=P.PdfDocument(doc); d.save({str(pdf)!r})
+    """)], check=True)
+            assert "555-0147" in C.pdf_page_text(pdf)
+            a, b, rep = C.record_card(pdf, tmp / "r", highlights=["deferred adjudication", "not on page"])
+            assert any("2 redaction" in x for x in rep) and any("not on page" in x for x in rep), rep
+            assert a.read_bytes() != b.read_bytes()
         # retention
         segs = [(0, 30, "vo"), (30, 150, "court"), (150, 170, "vo")]
         cands = [{"t": 40, "kind": "ruling", "text": "BOND: $3,000"}, {"t": 70, "kind": "fact", "text": "26 YEARS OLD"},
@@ -3040,6 +3045,31 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t67_bundle_plan_repairs():
+    """2026-12-03 (30 min mode): phases out of order + a case without a chapter are fixed by the script; wording rules (title
+    T-xx, VO word count, shared bridge words) no longer stop a long video after every brain round; a saved plan with null
+    cases / videos is set aside so the brain plans again."""
+    from ucf import validate as VAL
+    plan = {"cases": [{"id": 1, "name": "Ann Lee", "in": "0:01:00", "out": "0:10:00", "charge": "theft",
+                       "phases": [{"phase": "call", "tc": "0:01:05"}, {"phase": "wrap_up", "tc": "0:09:00"}]},
+                      {"id": 2, "name": "Bo Diaz", "in": "0:20:00", "out": "0:30:00", "charge": "DWI",
+                       "phases": [{"phase": "ruling", "tc": "0:28:00"}, {"phase": "call", "tc": "0:20:05"}]}],
+            "videos": [{"n": 1, "case_ids": [1, 2], "chapters": [{"tc": "0:01:00", "label": "a"}, {"tc": "0:05:00", "label": "b"}]}]}
+    notes = VAL.autofix(plan)
+    assert [p["phase"] for p in plan["cases"][1]["phases"]] == ["call", "ruling"], plan
+    assert [c["tc"] for c in plan["videos"][0]["chapters"]] == ["0:01:00", "0:05:00", "0:20:00"], plan
+    assert len(notes) == 2, notes
+    errs = ["video 1 [twist]: T-04 exactly ONE all-caps emphasis word, found []: 'x'", "video 1: vo1 is 42 words, must be 25-35 (real count)",
+            "video 1: bridge1 and bridge3 share a 5-word run - reword"]
+    assert VAL.bundle_soft(errs) == ([], errs)
+    hard = "case 2: C-02 phases must be monotonic (ruling at 1:52:46)"
+    assert VAL.bundle_soft(errs + [hard])[0] == [hard]
+    src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+    assert ".bad.json" in src and "bundle_soft" in src and "VAL.autofix" in src
+    bsrc = (ROOT / "ucf" / "brain.py").read_text(encoding="utf-8")
+    assert 'isinstance(plan.get("videos"), list)' in bsrc
+
+
 def t66_case_library():
     """2026-12-02 case library: the brain's cases -> 5 categories, saved; a claim works once only; a library case runs as ONLY
     its part of the stream (--section -> asis, captions shifted to 0:00); Studio queues index jobs with tools/library.py."""
@@ -3188,6 +3218,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(67, "30/60 min plan: script repairs + wording rules never stop the video", t67_bundle_plan_repairs)
     check(66, "case library: 5 categories, claim once, section runs", t66_case_library)
     check(65, "footage never missing (picture end) + Overruled CTAs", t65_picture_end_and_ov_cta)
     check(64, "a case is not lost over title / overlay rules only", t64_soft_packaging_kept)

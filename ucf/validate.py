@@ -150,6 +150,65 @@ def soft_only(errs):
     return bool(errs) and all(SOFT_RULE.search(e) for e in errs)
 
 
+# 30 / 60 min bundles (2026-12-03): one long video stopped over a title without a CAPS word, a 42-word VO line and two bridges
+# sharing 5 words after every brain round. Those are wording rules (the video still plays right): after all rounds they are
+# accepted and listed for a check before upload. Case times, phases order, chapters, VO missing etc. stay blocking.
+BUNDLE_SOFT = re.compile(r"\]: T-\d\d|: T-\d\d |\bO-0\d\b|words, must be \d+-\d+ \(real count\)|share a 5-word run")
+
+
+def bundle_soft(errs):
+    """-> (blocking, accepted) for a bundle plan after the last brain round."""
+    hard = [e for e in errs if not BUNDLE_SOFT.search(e)]
+    return hard, [e for e in errs if BUNDLE_SOFT.search(e)]
+
+
+def autofix(plan):
+    """Mechanical repairs the brain keeps getting wrong (no wording changed) -> list of notes.
+    - C-02 phases out of time order: sorted by time
+    - a case of a video with no chapter: one chapter at its IN (labelled from the case) when the video has room (<= 8)"""
+    notes = []
+    if not isinstance(plan, dict):
+        return notes
+    cases = [c for c in plan.get("cases") or [] if isinstance(c, dict)]
+    by_id = {c.get("id"): c for c in cases}
+    for c in cases:
+        ph = c.get("phases")
+        if isinstance(ph, list) and len(ph) > 1:
+            try:
+                keyed = [(parse_tc(p.get("tc")), i, p) for i, p in enumerate(ph)]
+            except (AttributeError, TypeError, ValueError):
+                continue
+            new = [p for _t, _i, p in sorted(keyed, key=lambda x: (x[0], x[1]))]
+            if new != ph:
+                c["phases"] = new
+                notes.append(f"case {c.get('id')}: phases put in time order")
+    for v in plan.get("videos") or []:
+        if not isinstance(v, dict) or not isinstance(v.get("chapters"), list):
+            continue
+        ids = [i for i in v.get("case_ids") or [] if i in by_id]
+        chs = v["chapters"]
+
+        def owner(ch):
+            try:
+                t = parse_tc(ch.get("tc"))
+            except (AttributeError, TypeError, ValueError):
+                return None
+            return next((i for i in ids if parse_tc(by_id[i]["in"]) <= t <= parse_tc(by_id[i]["out"])), None)
+        have = {owner(ch) for ch in chs}
+        for i in ids[1:]:                                  # the first case always has the video's first chapter
+            if i in have or len(chs) >= 8:
+                continue
+            c = by_id[i]
+            what = str(c.get("charge") or c.get("headline") or "the hearing").strip()[:40]
+            chs.append({"tc": c["in"], "label": f"{str(c.get('name', 'Next defendant')).split()[0]} faces {what}"[:60]})
+            notes.append(f"video {v.get('n')}: chapter added for case {i} at {c['in']}")
+        try:
+            chs.sort(key=lambda ch: (ids.index(owner(ch)) if owner(ch) in ids else 99, parse_tc(ch.get("tc"))))
+        except (AttributeError, TypeError, ValueError):
+            pass
+    return notes
+
+
 def validate(plan, stream_len, segs=None, cfg=None):
     E, W = _validate(plan, stream_len, segs, cfg)
     ok_ids = set((plan or {}).get("soft_ok_cases") or [])

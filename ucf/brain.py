@@ -453,12 +453,14 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
             errs = [f"your reply was not valid JSON ({e}). Reply with ONE complete JSON object only."]
             msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             continue
-        if not isinstance(plan, dict) or not isinstance(plan.get("cases"), list):
+        if not isinstance(plan, dict) or not isinstance(plan.get("cases"), list) or not isinstance(plan.get("videos"), list):
             # 2026-11-28: Hive answered in 3 s with a small object without "cases"; the run then crashed (KeyError 'cases')
-            errs = ['your reply has no "cases" list - reply with the COMPLETE plan JSON (cases, videos, gaps), nothing else']
+            errs = ['your reply has no "cases" / "videos" list - reply with the COMPLETE plan JSON (cases, videos, gaps), nothing else']
             msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             plan = None
             continue
+        for n in VAL.autofix(plan):
+            ui(f"  fixed by the script: {n}")
         errs, warns = VAL.validate(plan, stream_len, segs, cfg)
         if not errs:
             return plan, [], warns
