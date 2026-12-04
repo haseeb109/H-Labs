@@ -1,5 +1,6 @@
 """Transcript loading/normalising. Segment = {"start": s, "end": s, "text": str}."""
 import json
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -172,6 +173,67 @@ def _media_seconds(media):
         return None
 
 
+def audio_streams(media):
+    """ffprobe the sound tracks -> list of {"index", "codec", "channels"}; None when ffprobe cannot read the file at all."""
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=index,codec_type,codec_name,channels:format=duration",
+                            "-of", "json", str(media)], capture_output=True, text=True, timeout=60)
+        d = json.loads(r.stdout or "{}")
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    if r.returncode != 0 or not d.get("format"):
+        return None
+    return [{"index": s.get("index"), "codec": s.get("codec_name"), "channels": s.get("channels")}
+            for s in d.get("streams") or [] if s.get("codec_type") == "audio"]
+
+
+def peak_db(media, seconds=None):
+    """Loudest sample of the sound in dB (0 = full scale, -91 = digital silence); None when ffmpeg cannot tell."""
+    cmd = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "info", "-i", str(media)]
+    if seconds:
+        cmd += ["-t", str(seconds)]
+    try:
+        r = subprocess.run(cmd + ["-vn", "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True,
+                           encoding="utf-8", errors="replace", timeout=1800, stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    m = re.search(r"max_volume:\s*(-?[\d.]+|-inf) dB", r.stderr or "")
+    return None if not m else (-91.0 if m.group(1) == "-inf" else float(m.group(1)))
+
+
+def prepare_audio(media, folder, ui=print):
+    """2026-12-05: a local AV1 Zoom file gave whisper NOTHING in 3 s for a 2 h 46 m stream - whisper's own decoder read no sound
+    from it. ffmpeg now turns the sound into a plain 16 kHz mono WAV first (any codec, every sound track mixed, so a silent first
+    track cannot hide the real one); whisper reads that. -> (path for whisper, None) or raises RuntimeError with the real cause
+    (no sound track at all). A file ffprobe cannot read is handed to whisper as it is (its own decoder may still manage)."""
+    from pathlib import Path as _P
+    media = _P(media)
+    if media.suffix.lower() == ".wav":
+        return media
+    tracks = audio_streams(media)
+    if tracks is None:
+        return media
+    if not tracks:
+        raise RuntimeError(f"this file has NO sound track (picture only): {media.name}\n  It was saved without audio (a video-only "
+                           "download). Download it again WITH sound (menu d / Studio Download uses the YouTube link and keeps the sound), "
+                           "or give a transcript with --transcript-file.")
+    wav = _P(folder) / "whisper_audio.wav"
+    mix = (["-filter_complex", "".join(f"[0:{t['index']}]" for t in tracks) + f"amix=inputs={len(tracks)}:normalize=0[a]", "-map", "[a]"]
+           if len(tracks) > 1 else ["-map", f"0:{tracks[0]['index']}"])
+    ui(f"  sound: {len(tracks)} track(s) ({', '.join(str(t['codec']) for t in tracks)}) -> 16 kHz WAV for whisper...")
+    try:
+        r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-y", "-i", str(media)] + mix +
+                           ["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)],
+                           capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError) as e:
+        ui(f"  (ffmpeg could not take the sound out: {e} - whisper reads the file itself)")
+        return media
+    if r.returncode != 0 or not wav.exists() or wav.stat().st_size < 1000:
+        ui(f"  (ffmpeg could not take the sound out: {(r.stderr or '').strip()[-160:]} - whisper reads the file itself)")
+        return media
+    return wav
+
+
 def whisper_transcribe(media, model="base.en", device="cpu", threads=None, compute_type="int8", vad=True):
     """Fallback ASR with faster-whisper. cpu_threads matters: defaults leave the M1 at ~1.3x realtime,
     8 threads gives ~6x. int8 + beam_size=1 stays well ahead of the 18 s caption quality bar.
@@ -239,13 +301,23 @@ def whisper_safe(media, model="base.en", threads=None, ui=print):
     tries = [("cuda",) + GPU_TRY] if device == "cuda" else []
     tries += [("cpu",) + t for t in WHISPER_TRIES]
     audio_s = _media_seconds(media) if os.path.exists(str(media)) else None
+    with tempfile.TemporaryDirectory(prefix="whisper_audio_") as adir:
+        src = prepare_audio(media, adir, ui=ui) if os.path.exists(str(media)) else media
+        return _whisper_tries(src, media, model, threads, ui, tries, device, why_cpu, audio_s, code, env)
+
+
+def _whisper_tries(src, media, model, threads, ui, tries, device, why_cpu, audio_s, code, env):
+    import os
+    import sys
+    import tempfile
+    import time
     last, crashed = "", False
     for n, (dev, ctype, th, vad) in enumerate(tries):
         th = (threads or 0) if th is None else th
         with tempfile.TemporaryDirectory(prefix="whisper_") as t:
             out = os.path.join(t, "segs.json")
             t0 = time.time()
-            r = subprocess.run([sys.executable, "-c", code, str(ROOT), str(media), model, str(th), ctype, out, "1" if vad else "0", dev],
+            r = subprocess.run([sys.executable, "-c", code, str(ROOT), str(src), model, str(th), ctype, out, "1" if vad else "0", dev],
                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env)
             if r.returncode == 0 and os.path.exists(out):
                 with open(out, encoding="utf-8") as f:
@@ -253,13 +325,13 @@ def whisper_safe(media, model="base.en", threads=None, ui=print):
                 if not segs and n + 1 < len(tries):
                     # 2026-12-04: whisper "worked" but heard nothing (the voice filter cut everything / audio not read) - an
                     # empty transcript was saved and every later run planned 0 cases from it. Try the next settings.
-                    ui(f"  whisper heard no speech ({dev}, {ctype}{'' if vad else ', no voice filter'}) - trying again "
-                       "without the voice filter...")
+                    nxt = tries[n + 1]
+                    ui(f"  whisper heard no speech ({dev}, {ctype}{'' if vad else ', no voice filter'}) - trying again with "
+                       f"{nxt[1]}{'' if nxt[3] else ', no voice filter'}...")
                     last = "whisper heard no speech in the audio"
                     continue
                 if not segs:
-                    raise RuntimeError("whisper heard NO speech in this video with every setting - check that the file has "
-                                       "sound (play it), or give a transcript with --transcript-file")
+                    raise RuntimeError(_no_speech_reason(src))
                 x = round(audio_s / max(time.time() - t0, 0.01), 1) if audio_s else None
                 LAST.update(device=dev, x_realtime=x)
                 if dev == "cpu" and n > (1 if device == "cuda" else 0):
@@ -287,6 +359,17 @@ def whisper_safe(media, model="base.en", threads=None, ui=print):
                 " (whisper needs 14.40 or newer). Run Setup.bat again - it installs the current one (click Yes when Windows asks).")
     raise RuntimeError("whisper (transcript) does not run on this PC - " + last + hint +
                        "\n  Or give a transcript with --transcript-file. The download is kept: the next run starts at the transcript.")
+
+
+def _no_speech_reason(src):
+    """Why whisper heard nothing, in words the editor can act on."""
+    db = peak_db(src, 1800) if os.path.exists(str(src)) else None
+    if db is not None and db <= -60:
+        return (f"the sound in this video is SILENT (loudest point {db:.0f} dB in the first 30 min) - whisper has nothing to hear. "
+                "Play the file: if it is silent, download it again WITH sound (menu d / Studio Download), or give a transcript "
+                "with --transcript-file")
+    return ("whisper heard NO speech in this video with every setting" + (f" (sound is there: loudest point {db:.0f} dB)" if db is not None else "")
+            + " - play the file to check it has voices, or give a transcript with --transcript-file")
 
 
 def load_any(path):

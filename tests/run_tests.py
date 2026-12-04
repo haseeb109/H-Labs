@@ -3045,6 +3045,51 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t70_own_file_sound_and_chapters():
+    """2026-12-05 (own files, Justice Served): (1) a 2 h 46 m AV1 file -> whisper heard nothing in 3 s; ffmpeg now hands whisper
+    a 16 kHz WAV (all sound tracks mixed) and a file without sound says so. (2) a 30 min plan with 0 chapters + titles saying
+    'Judge Boyd' + a thumbnail word from the title stopped the video; the script adds the chapters + full judge name."""
+    import copy
+    from ucf import transcript as T, validate as VAL
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        mute, two = tmp / "mute.mp4", tmp / "two.mp4"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:d=3", "-c:v", "libx264", str(mute)],
+                       check=True, stdin=subprocess.DEVNULL)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x120:d=3", "-f", "lavfi", "-i",
+                        "anullsrc=r=48000", "-f", "lavfi", "-i", "sine=f=300:d=3", "-map", "0", "-map", "1", "-map", "2", "-t", "3",
+                        "-c:v", "libx264", "-c:a", "aac", str(two)], check=True, stdin=subprocess.DEVNULL)
+        assert T.audio_streams(mute) == [] and len(T.audio_streams(two)) == 2
+        try:
+            T.prepare_audio(mute, tmp, ui=lambda *a: None)
+            raise AssertionError("a file without sound must stop")
+        except RuntimeError as e:
+            assert "NO sound track" in str(e), e
+        wav = T.prepare_audio(two, tmp, ui=lambda *a: None)
+        assert wav.suffix == ".wav" and T.peak_db(wav) > -40, T.peak_db(wav)      # the silent 1st track did not hide the 2nd
+        assert T.prepare_audio(tmp / "nope.mp4", tmp, ui=lambda *a: None) == tmp / "nope.mp4"   # unreadable -> whisper tries itself
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    plan = json.loads(PLAN_FILE.read_text(encoding="utf-8"))
+    segs, cfg = _load_segs(), _test_cfg()
+    p = copy.deepcopy(plan)
+    for v in p["videos"]:
+        v.pop("chapters")
+    e0, _ = VAL.validate(p, STREAM_LEN, segs, cfg)
+    assert any("V-04" in e for e in e0), e0
+    VAL.autofix(p, segs, cfg)
+    e1, _ = VAL.validate(p, STREAM_LEN, segs, cfg)
+    assert not e1, e1
+    chs = p["videos"][0]["chapters"]
+    assert len(chs) >= 5 and len({c["tc"] for c in chs}) == len(chs) and all(len(c["label"]) <= 60 for c in chs), chs
+    v = {"titles": [{"text": "She Called Him 118 Times — Judge Boyd SLAMS Her With Prison"}]}
+    assert VAL.fix_title_judge(v, "Judge Stephanie Boyd") == 1 and "Judge Stephanie Boyd SLAMS" in v["titles"][0]["text"]
+    hard, soft = VAL.bundle_soft(["video 1: thumbnail text '\"47 TIMES\"' repeats the title - it must ADD information",
+                                  "video 1: V-04 chapters must be 5-8, got 0"])
+    assert len(soft) == 1 and len(hard) == 1, (hard, soft)
+    return f"no-sound file stopped, 2 tracks mixed to WAV, {len(chs)} chapters made, judge name fixed"
+
+
 def t69_empty_transcript_never_planned():
     """2026-12-04 (own file, Justice Served): an empty transcript saved by an earlier run was reused - 0 segments, the brain
     was asked anyway and the run "finished" with 0 videos in 13 s. Empty = made again; still empty = clear STOP, no brain."""
@@ -3274,6 +3319,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(70, "own file: sound check + chapters made by the script", t70_own_file_sound_and_chapters)
     check(69, "empty transcript: made again, never planned", t69_empty_transcript_never_planned)
     check(68, "timing fixed by the script (overlays, hook) + no 3x download of the same format", t68_timing_fixed_by_script)
     check(67, "30/60 min plan: script repairs + wording rules never stop the video", t67_bundle_plan_repairs)

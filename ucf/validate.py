@@ -153,7 +153,8 @@ def soft_only(errs):
 # 30 / 60 min bundles (2026-12-03): one long video stopped over a title without a CAPS word, a 42-word VO line and two bridges
 # sharing 5 words after every brain round. Those are wording rules (the video still plays right): after all rounds they are
 # accepted and listed for a check before upload. Case times, phases order, chapters, VO missing etc. stay blocking.
-BUNDLE_SOFT = re.compile(r"\]: T-\d\d|: T-\d\d |\bO-0\d\b|words, must be \d+-\d+ \(real count\)|share a 5-word run")
+BUNDLE_SOFT = re.compile(r"\]: T-\d\d|: T-\d\d |\bO-0\d\b|words, must be \d+-\d+ \(real count\)|share a 5-word run"
+                         r"|thumbnail text .* repeats the (primary )?title")
 
 
 def bundle_soft(errs):
@@ -183,6 +184,8 @@ def autofix(plan, segs=None, cfg=None):
                 c["phases"] = new
                 notes.append(f"case {c.get('id')}: phases put in time order")
     for v in plan.get("videos") or []:
+        if isinstance(v, dict) and v.get("chapters") is None and v.get("case_ids"):
+            v["chapters"] = []                             # 2026-12-05: the brain left chapters out -> the script makes them
         if not isinstance(v, dict) or not isinstance(v.get("chapters"), list):
             continue
         ids = [i for i in v.get("case_ids") or [] if i in by_id]
@@ -199,13 +202,24 @@ def autofix(plan, segs=None, cfg=None):
             if i in have or len(chs) >= 8:
                 continue
             c = by_id[i]
-            what = str(c.get("charge") or c.get("headline") or "the hearing").strip()[:40]
-            chs.append({"tc": c["in"], "label": f"{str(c.get('name', 'Next defendant')).split()[0]} faces {what}"[:60]})
+            what = _short(str(c.get("charge") or c.get("headline") or "the hearing"), 34)
+            chs.append({"tc": c["in"], "label": f"{_first(c)} faces {what}"[:60]})
             notes.append(f"video {v.get('n')}: chapter added for case {i} at {c['in']}")
         try:
             chs.sort(key=lambda ch: (ids.index(owner(ch)) if owner(ch) in ids else 99, parse_tc(ch.get("tc"))))
         except (AttributeError, TypeError, ValueError):
             pass
+    for v in plan.get("videos") or []:
+        if isinstance(v, dict) and isinstance(v.get("chapters"), list):
+            try:
+                n = fill_chapters(v, by_id, cfg or {})
+            except Exception:  # noqa - a plan too broken to time: the validator names what is wrong
+                n = 0
+            if n:
+                notes.append(f"video {v.get('n')}: {n} chapter(s) added from the case moments (5-8 needed)")
+            n = fix_title_judge(v, plan.get("judge_name") or (cfg or {}).get("judge_name"))
+            if n:
+                notes.append(f"video {v.get('n')}: judge's full name put in {n} title(s)")
     if segs:
         for c in cases:
             if c.get("status") == "used":
@@ -217,6 +231,103 @@ def autofix(plan, segs=None, cfg=None):
                 if h:
                     notes.append(f"video {v.get('n')}: {h}")
     return notes
+
+
+def _short(text, n):
+    """text cut at a word boundary to at most n characters (no half words in a chapter label)."""
+    text = re.sub(r"\s*\(.*?\)\s*", " ", text).strip()
+    if len(text) <= n:
+        return text
+    return text[:n].rsplit(" ", 1)[0].rstrip(",;:-")
+
+
+def _first(c):
+    return (str(c.get("name") or "The defendant").split() or ["The defendant"])[0]
+
+
+def fill_chapters(v, by_id, cfg):
+    """V-04 needs 5-8 chapters (4-8 under 12:00). The brain sometimes sends 0-3; the script adds chapters at the case
+    moments it already knows (case IN, the call, the middle, the ruling), each one a story beat, in play order, never in a
+    removed span or the last 60 s, at least 30 s apart. Existing chapters are kept. -> number added."""
+    ids = [i for i in v.get("case_ids") or [] if i in by_id]
+    chs = v["chapters"]
+    if not ids:
+        return 0
+    tl = TL.build(v, by_id, cfg)
+    lo = 4 if tl["total"] < 720 else 5
+    if len(chs) >= lo:
+        return 0
+
+    def out_t(t):
+        cid = TL.find_case_for_tc(v, by_id, t)
+        return None if cid is None else TL.src_to_out(tl, cid, t)
+    taken = []
+    for ch in chs:
+        try:
+            o = out_t(parse_tc(ch.get("tc")))
+        except (AttributeError, TypeError, ValueError):
+            o = None
+        if o is not None:
+            taken.append(o)
+    cands = []                                      # (priority, case order, tc, label): every case IN first, then rulings ...
+    for k, i in enumerate(ids):
+        c = by_id[i]
+        a, b = parse_tc(c["in"]), parse_tc(c["out"])
+        nm = _first(c)
+        what = _short(str(c.get("charge") or c.get("headline") or "the hearing"), 34)
+        ph = {p.get("phase"): p.get("tc") for p in c.get("phases") or [] if isinstance(p, dict)}
+        cands.append((0, k, a, f"{nm} faces {what}"))
+        for pri, key, lab, frac in ((1, "ruling", f"The judge rules on {nm}", 0.75), (2, "call", f"{nm} stands before the judge", 0.25),
+                                    (3, None, f"{nm} gives their side", 0.45)):
+            try:
+                t = parse_tc(ph[key]) if key else a + (b - a) * frac
+            except (KeyError, TypeError, ValueError, AttributeError):
+                t = a + (b - a) * frac
+            t = _kept_near(t, a, b, out_t)            # a moment inside a removed span -> the nearest kept second
+            if t is not None and a < t < b:
+                cands.append((pri, k, t, lab))
+    added = 0
+    for _pri, _k, t, lab in sorted(cands, key=lambda x: (x[0], x[1])):
+        if len(chs) >= lo:
+            break
+        o = out_t(t)
+        if o is None or o > tl["total"] - 60 or any(abs(o - x) < 30 for x in taken):
+            continue
+        chs.append({"tc": fmt_tc(t), "label": lab[:60]})
+        taken.append(o)
+        added += 1
+    if added:
+        chs.sort(key=lambda ch: (out_t(parse_tc(ch["tc"])) if out_t(parse_tc(ch["tc"])) is not None else 1e9))
+    return added
+
+
+def _kept_near(t, a, b, out_t, step=10.0):
+    """t itself when it plays in the video, else the nearest source second inside (a, b) that does (None: nothing)."""
+    for d in range(0, int((b - a) / step) + 1):
+        for x in ((t,) if d == 0 else (t - d * step, t + d * step)):
+            if a < x < b and out_t(x) is not None:
+                return x
+    return None
+
+
+def fix_title_judge(v, judge):
+    """T-03: a title that says 'Judge Boyd' where the rule wants the full 'Judge Stephanie Boyd' -> the full name, when the
+    title stays within 95 characters. -> number of titles changed."""
+    judge = (judge or "").strip()
+    parts = judge.split()
+    if len(parts) < 3 or parts[0].lower() != "judge":
+        return 0
+    short = f"{parts[0]} {parts[-1]}"
+    n = 0
+    for t in v.get("titles") or []:
+        tx = (t.get("text") or "") if isinstance(t, dict) else ""
+        if judge.lower() in tx.lower() or len(re.findall(re.escape(short), tx, re.I)) != 1:
+            continue
+        new = re.sub(re.escape(short), judge, tx, count=1, flags=re.I)
+        if len(new) <= 95:
+            t["text"] = new
+            n += 1
+    return n
 
 
 def validate(plan, stream_len, segs=None, cfg=None):

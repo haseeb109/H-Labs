@@ -573,8 +573,8 @@ def stage_transcript(R):
             try:
                 R.segs = transcript.whisper_safe(R.video_path, R.cfg["whisper_model"], threads=cpu_threads(R.cfg), ui=ui)
             except RuntimeError as e:
-                if not R.segs:
-                    raise
+                if not R.segs:                           # a clear STOP line (no traceback): the cause is the file, not the tool
+                    sys.exit(f"STOP: {e}")
                 ui(f"WARNING: {e}\n  -> going on with the YouTube captions ({len(R.segs)} lines, {spoken_wpm:.0f} words/min). "
                    "Case times may be rougher; check the videos.")
                 (R.work / "transcript.sparse").write_text("captions only - whisper failed", encoding="utf-8")

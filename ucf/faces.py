@@ -47,8 +47,16 @@ def _detector():
         _DET["why"] = f"{type(e).__name__}: {str(e).splitlines()[0][:120] if str(e) else ''}"
     _DET["d"] = det
     if det:
+        # Closed while Python still runs, else mediapipe prints "cannot schedule new futures after shutdown" at exit.
+        # 2026-12-05: atexit was too late (the thread pools mediapipe needs stop first, in threading's own exit hooks);
+        # threading's hooks run newest first, so this one runs before mediapipe's pool goes away.
         import atexit
-        atexit.register(_close)      # closed while Python still runs (else mediapipe prints a TypeError at exit)
+        import threading
+        try:
+            threading._register_atexit(_close)
+        except (AttributeError, RuntimeError):
+            pass
+        atexit.register(_close)
     return det
 
 
