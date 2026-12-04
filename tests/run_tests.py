@@ -3045,6 +3045,25 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t69_empty_transcript_never_planned():
+    """2026-12-04 (own file, Justice Served): an empty transcript saved by an earlier run was reused - 0 segments, the brain
+    was asked anyway and the run "finished" with 0 videos in 13 s. Empty = made again; still empty = clear STOP, no brain."""
+    import importlib
+    rs = importlib.import_module("run_stream")
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        (tmp / "a.json").write_text("[]", encoding="utf-8")
+        (tmp / "b.json").write_text('[{"start": 0, "end": 2, "text": "hi"}]', encoding="utf-8")
+        assert rs._saved_ok(tmp / "a.json") is False and rs._saved_ok(tmp / "b.json") is True
+        assert rs._saved_ok(tmp / "missing.json") is False
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+    assert "the transcript is EMPTY" in src and 'R.video_path.exists() and R.plan["cases"]' in src
+    tsrc = (ROOT / "ucf" / "transcript.py").read_text(encoding="utf-8")
+    assert "whisper heard no speech" in tsrc and "heard NO speech" in tsrc
+
+
 def t68_timing_fixed_by_script():
     """2026-12-03 HZWINDFWMN0: a 14 min case was lost over overlay times + a hook on 'reset' (the brain repeated them 9 times);
     the same format downloaded 3 times (16 min) because YouTube's listed bitrate is a ceiling. The script fixes timing itself."""
@@ -3255,6 +3274,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(69, "empty transcript: made again, never planned", t69_empty_transcript_never_planned)
     check(68, "timing fixed by the script (overlays, hook) + no 3x download of the same format", t68_timing_fixed_by_script)
     check(67, "30/60 min plan: script repairs + wording rules never stop the video", t67_bundle_plan_repairs)
     check(66, "case library: 5 categories, claim once, section runs", t66_case_library)

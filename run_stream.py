@@ -532,6 +532,14 @@ def stage_download(R):
 
 
 
+def _saved_ok(tpath):
+    """A saved transcript is reused only when it has speech in it (an empty one made every later run plan 0 cases)."""
+    try:
+        return bool(json.loads(Path(tpath).read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        return False
+
+
 def stage_transcript(R):
     """YouTube captions, else whisper (own transcript file wins)."""
     # ---------------- transcript ----------------
@@ -542,10 +550,12 @@ def stage_transcript(R):
     if R.a.transcript_file:
         R.segs = transcript.load_any(R.a.transcript_file)
         transcript.save(R.segs, tpath)
-    elif tpath.exists() and not (R.work / "transcript.sparse").exists():   # .sparse: captions-only fallback -> try whisper again
+    elif tpath.exists() and not (R.work / "transcript.sparse").exists() and _saved_ok(tpath):   # .sparse: try whisper again
         R.segs = json.loads(tpath.read_text(encoding="utf-8"))
         t_src = "saved transcript"
     else:
+        if tpath.exists():
+            ui("the saved transcript is empty (an earlier run heard nothing) - making it again")
         R.segs = []
         t_src = "captions"
         if R.cfg["captions"] == "auto" and R.url:
@@ -573,6 +583,10 @@ def stage_transcript(R):
                 (R.work / "transcript.sparse").unlink(missing_ok=True)
         transcript.save(R.segs, tpath)
     ui(f"transcript: {len(R.segs)} segments, ends {fmt_tc(R.segs[-1]['end']) if R.segs else '-'}")
+    if not R.segs:
+        tpath.unlink(missing_ok=True)                    # never kept: the next run makes it again
+        sys.exit("STOP: the transcript is EMPTY - no speech was found, so there is nothing to plan (the brain was not asked).\n"
+                 "  Play the video: does it have sound? If yes, run again; if it keeps happening send this log.")
     EV.emit("transcript", "transcript", source=t_src, segments=len(R.segs),
             device=transcript.LAST["device"] if t_src == "whisper" else None,
             x_realtime=transcript.LAST["x_realtime"] if t_src == "whisper" else None,
@@ -783,7 +797,7 @@ def stage_plan(R):
     if errs:
         sys.exit("\nPlan has errors - fix the plan (or rerun the brain) before rendering. See plan_report.txt")
     # contact sheet of case boundaries (cheap) - look at it BEFORE the long render
-    if R.video_path.exists():
+    if R.video_path.exists() and R.plan["cases"]:
         try:
             rn = Renderer(R.cfg, R.sources, R.root)
             frames, labels = [], []

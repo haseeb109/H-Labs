@@ -250,6 +250,16 @@ def whisper_safe(media, model="base.en", threads=None, ui=print):
             if r.returncode == 0 and os.path.exists(out):
                 with open(out, encoding="utf-8") as f:
                     segs = json.load(f)
+                if not segs and n + 1 < len(tries):
+                    # 2026-12-04: whisper "worked" but heard nothing (the voice filter cut everything / audio not read) - an
+                    # empty transcript was saved and every later run planned 0 cases from it. Try the next settings.
+                    ui(f"  whisper heard no speech ({dev}, {ctype}{'' if vad else ', no voice filter'}) - trying again "
+                       "without the voice filter...")
+                    last = "whisper heard no speech in the audio"
+                    continue
+                if not segs:
+                    raise RuntimeError("whisper heard NO speech in this video with every setting - check that the file has "
+                                       "sound (play it), or give a transcript with --transcript-file")
                 x = round(audio_s / max(time.time() - t0, 0.01), 1) if audio_s else None
                 LAST.update(device=dev, x_realtime=x)
                 if dev == "cpu" and n > (1 if device == "cuda" else 0):
