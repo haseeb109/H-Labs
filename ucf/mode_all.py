@@ -211,6 +211,14 @@ def _pass_a_once(cfg_a, prompt_a, stream_len, segs, ui, work, tag="", soft=False
             # past the model's context and the repair was cut off (BTI5Ydgo7-E, 2026-11-03)
             msgs_a = [msgs_a[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             continue
+        if _empty_inventory(plan, stream_len, cfg_a):
+            # 2026-12-05 (ZWZ10lo41_Y): Hive answered a 1:10 docket with NO cases (56 tokens); the hole filler then marked the
+            # whole stream NON-CASE and the run ended "NOTHING TO MAKE". An empty list from a long stream is a stub reply.
+            errs = [f"Pass A: your reply lists NO cases, but this is a {fmt_tc(stream_len)} court stream. Read the WHOLE "
+                    "transcript and list EVERY defendant who is called up (in/out/name/phases), then the gaps - same schema."]
+            ui(f"  {cfg_a.get('brain')} sent an EMPTY case list for a {fmt_tc(stream_len)} stream -> asking again")
+            msgs_a = [msgs_a[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            continue
         errs, _w = VAL.validate(plan, stream_len, segs, cfg_a)
         if errs:
             plan, errs = _autofix(plan, errs, stream_len, segs, cfg_a, ui)
@@ -227,6 +235,13 @@ def _pass_a_once(cfg_a, prompt_a, stream_len, segs, ui, work, tag="", soft=False
 
 
 _COVER = re.compile(r"^coverage: (\d+:\d\d:\d\d)-(\d+:\d\d:\d\d) ")
+
+
+def _empty_inventory(plan, stream_len, cfg_a):
+    """True for a Pass A reply with no case at all from a stream longer than 15 min (not as-is): a stub, never 'nothing here'."""
+    if cfg_a.get("_asis") or not isinstance(plan, dict) or (stream_len or 0) < 900:
+        return False
+    return not [c for c in plan.get("cases") or [] if isinstance(c, dict)]
 
 
 def _autofix(plan, errs, stream_len, segs, cfg_a, ui):
@@ -266,6 +281,8 @@ def _autofix(plan, errs, stream_len, segs, cfg_a, ui):
         p["cases"] = [c for c in p.get("cases", []) if id(c) not in drop]
     e2, _w = VAL.validate(p, stream_len, segs, cfg_a)
     holes = [m.groups() for m in (_COVER.match(str(e)) for e in e2) if m]
+    if sum(parse_tc(b) - parse_tc(a) for a, b in holes) > 0.5 * max(stream_len or 0, 1):
+        holes = []                       # half the stream unexplained = the brain skipped it; the repair round must answer
     if holes:
         p.setdefault("gaps", [])
         for a, b in holes:

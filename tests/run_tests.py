@@ -3045,6 +3045,27 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t71_empty_inventory_asked_again():
+    """2026-12-05 ZWZ10lo41_Y: Hive answered a 1:10 docket with no cases; the hole filler marked the whole stream NON-CASE and
+    the run ended 'NOTHING TO MAKE'. An empty list is now a stub (asked again); a hole over half the stream is never filled.
+    The download fetches 10 MB pieces (YouTube slowed one long connection to 250 KB/s: 35 min for 70 min of video)."""
+    from ucf import mode_all as M, download as D
+    assert M._empty_inventory({"cases": [], "gaps": []}, 4211, {}) is True
+    assert M._empty_inventory({"cases": [{"id": 1}]}, 4211, {}) is False
+    assert M._empty_inventory({"cases": []}, 600, {}) is False and M._empty_inventory({"cases": []}, 4211, {"_asis": True}) is False
+    real = M.VAL.validate
+    M.VAL.validate = lambda p, *a, **k: ((["coverage: 0:00:00-1:10:11 is not covered"] if not p.get("gaps") else []), [])
+    try:
+        plan, errs = M._autofix({"cases": []}, ["coverage: 0:00:00-1:10:11 is not covered"], 4211, [], {}, lambda *a: None)
+    finally:
+        M.VAL.validate = real
+    assert errs and not plan.get("gaps"), (plan, errs)              # NOT filled: the brain must answer
+    assert "--http-chunk-size" in D.SPEED and "-N" in D.SPEED
+    src = (ROOT / "ucf" / "download.py").read_text(encoding="utf-8")
+    assert src.count("+ SPEED +") == 2, "full + section downloads both use the speed options"
+    return "empty case list asked again, whole-stream hole not filled, 10 MB download pieces"
+
+
 def t70_own_file_sound_and_chapters():
     """2026-12-05 (own files, Justice Served): (1) a 2 h 46 m AV1 file -> whisper heard nothing in 3 s; ffmpeg now hands whisper
     a 16 kHz WAV (all sound tracks mixed) and a file without sound says so. (2) a 30 min plan with 0 chapters + titles saying
@@ -3319,6 +3340,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(71, "empty case list from the brain is asked again", t71_empty_inventory_asked_again)
     check(70, "own file: sound check + chapters made by the script", t70_own_file_sound_and_chapters)
     check(69, "empty transcript: made again, never planned", t69_empty_transcript_never_planned)
     check(68, "timing fixed by the script (overlays, hook) + no 3x download of the same format", t68_timing_fixed_by_script)

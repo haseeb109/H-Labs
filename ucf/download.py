@@ -19,6 +19,10 @@ def _cmd(cfg, extra=None):
     return base
 
 
+# 2026-12-05 (ZWZ10lo41_Y): a 70 min stream took 35 min to download - YouTube slowed one long connection to ~250 KB/s.
+# Pieces of 10 MB (a fresh request each) dodge that slow-down; -N 4 fetches 4 fragments at once on fragmented (live) formats.
+SPEED = ["--http-chunk-size", "10M", "-N", "4"]
+
 _HELP = []
 
 
@@ -217,7 +221,7 @@ def fetch_video(url, vid, workdir, cfg, meta=None):
     for k, (name, extra) in enumerate(tries, 1):
         if k > 1:
             print(f"\n  download failed - trying again with {name} ({k}/{len(tries)})...", flush=True)
-        r = subprocess.run(_cmd(cfg, extra) + (["-S", sort] if sort else []) + ["-f", fmt, "--merge-output-format", "mp4", "--no-playlist",
+        r = subprocess.run(_cmd(cfg, extra) + (["-S", sort] if sort else []) + ["-f", fmt] + SPEED + ["--merge-output-format", "mp4", "--no-playlist",
                                         "-o", str(workdir / "source.%(ext)s"), "--newline", url])
         if r.returncode == 0 and out.exists():
             print("  " + describe(out)[0], flush=True)
@@ -262,7 +266,7 @@ def fetch_section(url, section, workdir, cfg):
     sort = cfg.get("download_sort") or ""
     last = 1
     for _name, extra in _strategies(cfg):
-        r = subprocess.run(_cmd(cfg, extra) + (["-S", sort] if sort else []) + ["-f", video_format(cfg), "--download-sections", sect,
+        r = subprocess.run(_cmd(cfg, extra) + (["-S", sort] if sort else []) + ["-f", video_format(cfg)] + SPEED + ["--download-sections", sect,
                            "--merge-output-format", "mp4", "--no-playlist", "-o", str(workdir / "source.%(ext)s"), "--newline", url])
         last = r.returncode
         if r.returncode == 0 and out.exists():
