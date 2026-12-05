@@ -46,18 +46,23 @@ def load_json3(path):
 
 
 def load_vtt(path):
+    """WebVTT / SRT. Audit 2026-12-05: SRT cue numbers were glued onto the text before them, and WebVTT times without hours
+    ("01:02.500 --> 01:05.000", valid WebVTT) were not read at all."""
     segs = []
     cur = None
-    ts = re.compile(r"(\d+):(\d\d):(\d\d)[.,](\d+) --> (\d+):(\d\d):(\d\d)[.,](\d+)")
-    for line in Path(path).read_text(encoding="utf-8", errors="ignore").splitlines():
+    ts = re.compile(r"(?:(\d+):)?(\d\d):(\d\d)[.,](\d+)\s*-->\s*(?:(\d+):)?(\d\d):(\d\d)[.,](\d+)")
+    rows = Path(path).read_text(encoding="utf-8-sig", errors="ignore").splitlines()
+    for i, line in enumerate(rows):
+        if line.strip().isdigit() and i + 1 < len(rows) and ts.search(rows[i + 1]):
+            continue                          # SRT cue number (the next line is its timestamp): not speech
         m = ts.search(line)
         if m:
-            g = list(map(float, m.groups()))
-            s = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 1000
-            e = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 1000
+            g = [float(x or 0) for x in m.groups()]
+            s = g[0] * 3600 + g[1] * 60 + g[2] + g[3] / 10 ** len(m.group(4))
+            e = g[4] * 3600 + g[5] * 60 + g[6] + g[7] / 10 ** len(m.group(8))
             cur = {"start": s, "end": e, "text": ""}
             segs.append(cur)
-        elif cur is not None and line.strip() and not line.startswith(("WEBVTT", "Kind:", "Language:")):
+        elif cur is not None and line.strip() and not line.startswith(("WEBVTT", "Kind:", "Language:", "NOTE")):
             cur["text"] = (cur["text"] + " " + re.sub(r"<[^>]+>", "", line)).strip()
     return normalise([s for s in segs if s["text"]])
 
@@ -374,7 +379,8 @@ def _no_speech_reason(src):
 
 def load_any(path):
     p = Path(path)
-    if p.suffix in (".json", ".json3"):
+    ext = p.suffix.lower()                    # audit 2026-12-05: "video.SRT" / ".JSON" were "unsupported"
+    if ext in (".json", ".json3"):
         txt = p.read_text(encoding="utf-8")[:2000]
         if '"events"' in txt:
             return load_json3(p)
@@ -384,7 +390,7 @@ def load_any(path):
         if isinstance(d, list) and d and "start" in d[0]:
             return d
         raise ValueError("unknown transcript json format")
-    if p.suffix in (".vtt", ".srt"):
+    if ext in (".vtt", ".srt"):
         return load_vtt(p)
     raise ValueError(f"unsupported transcript file {p}")
 

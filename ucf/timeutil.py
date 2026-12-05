@@ -42,6 +42,8 @@ def fmt_chapter(sec):
 
 
 def safe_slug(s, n=40):
+    import unicodedata                       # "José Núñez" -> Jose_Nunez (was Jos_N_ez)
+    s = unicodedata.normalize("NFKD", str(s)).encode("ascii", "ignore").decode("ascii")
     s = re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")
     return s[:n] or "x"
 

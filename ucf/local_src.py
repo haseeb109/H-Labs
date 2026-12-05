@@ -52,5 +52,10 @@ def stream_id(video):
     m = re.search(r"\[([A-Za-z0-9_-]{11})\]", name) or re.fullmatch(r"([A-Za-z0-9_-]{11})", name)
     if m:
         return m.group(1)
-    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_")[:40]
+    safe = re.sub(r"[^A-Za-z0-9_-]+", "_", name).strip("_")
+    if len(safe) > 40:
+        # audit 2026-12-05: cut at 40 characters, "...Meeting Room 6" and "...Meeting Room 7" got the SAME work folder (the
+        # second file reused the first one's transcript and plan). A long name keeps a short fingerprint of the full name.
+        import hashlib
+        safe = safe[:33].rstrip("_") + "_" + hashlib.sha1(name.encode("utf-8")).hexdigest()[:6]
     return "local_" + (safe or "video")

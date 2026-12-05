@@ -10,6 +10,9 @@ MARKERS = [
     r"we'?re on the record on", r"cause number", r"you may be seated",
     r"come forward", r"next case", r"call the next", r"are the parties ready",
     r"counsel,? announce",
+    # audit 2026-12-05: a Texas docket calls most cases as "calling 2024 CR 1234" / "calling case number ..." - only
+    # "court is calling" was a marker, so a 70 min docket showed 2 candidate starts
+    r"\bcalling (?:the )?(?:case|cause|number|docket|\d{2,4}\b|cr\b)",
 ]
 MARK_RE = re.compile("|".join(MARKERS), re.I)
 # "are you [NAME]" - name must be capitalised, so case-sensitive part

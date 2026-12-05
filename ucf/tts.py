@@ -19,7 +19,11 @@ def _to_wav(src, dst):
 def dur(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
                          capture_output=True, text=True).stdout.strip()
-    return float(out)
+    try:
+        return float(out.splitlines()[0])
+    except (ValueError, IndexError):
+        # audit 2026-12-05: a broken / half-copied file gave "ValueError: could not convert string to float: ''"
+        raise RuntimeError(f"cannot read the length of {Path(path).name} - is the file complete and a video / audio file?") from None
 
 
 def _ai33(text, out_wav, cfg, tmp):

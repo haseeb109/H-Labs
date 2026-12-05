@@ -413,7 +413,11 @@ def stage_info(R):
         R.meta = load_json(R.work / "meta.json", {})
         if R.a.video_file and Path(R.a.video_file).exists() and not R.meta.get("title"):
             # your own file: title + length from the file (the title also gives the court line when it names one)
-            R.meta = {"id": R.sid, "title": Path(R.a.video_file).stem, "duration": tts.dur(R.a.video_file),
+            try:
+                _dur = tts.dur(R.a.video_file)
+            except RuntimeError as e:
+                sys.exit(f"STOP: {e}")
+            R.meta = {"id": R.sid, "title": Path(R.a.video_file).stem, "duration": _dur,
                     "local_file": str(Path(R.a.video_file).resolve())}
             save_json(R.work / "meta.json", R.meta)
         if R.meta.get("title"):
@@ -1222,8 +1226,10 @@ def clips_output(R, only):
           [f"Clip {n}: {f}  FAILED - {w}  (rerun only this one: --only {n})" for n, f, w in failed]
     ulines, ut = brain.usage_summary()
     brain.save_usage(outroot / "usage.json")
-    rep += [""] + ulines + [""] + CLOCK.lines(_WORK.get("stream_len", 0), len(summary) - len(reused), "completed")
-    rep += [""] + ulines + [""] + CLOCK.lines(_WORK.get("stream_len", 0), len(summary), "completed")
+    # audit 2026-12-05: these lines were added twice (the 2nd time counting reused clips as made), and a run with failed clips
+    # said "completed"
+    rep += [""] + ulines + [""] + CLOCK.lines(_WORK.get("stream_len", 0), len(summary) - len(reused),
+                                               f"{len(failed)} clip(s) FAILED" if failed else "completed")
     _WORK["end"] = {"status": "completed" if not failed else f"{len(failed)} clip(s) FAILED", "videos": len(summary),
                     "qc_ok": sum(1 for *_, ok in summary if ok), "failed": len(failed), "cost_usd": ut.get("cost")}
     CLOCK.history(state / "run_history.csv", stream_id=sid, style=cfg["style"], mode="clips", encoder=enc,

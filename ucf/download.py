@@ -277,16 +277,23 @@ def fetch_section(url, section, workdir, cfg):
 
 
 def fetch_captions(url, workdir, cfg):
-    """-> path to json3 auto-captions, or None."""
+    """-> path to json3 auto-captions, or None. Audit 2026-12-05: only the configured client was asked - when YouTube refused
+    it (bot check / client broken) the run went to whisper (5-25 min) although another client gets the captions in seconds.
+    Now the same fallbacks as the download; the cleaned 'en' track wins over the raw 'en-orig' dump, also from the cache."""
     workdir = Path(workdir)
-    for f in workdir.glob("subs*.json3"):
-        return f
-    subprocess.run(_cmd(cfg) + ["--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en.*,en",
-                                "--sub-format", "json3", "--no-playlist", "-o", str(workdir / "subs"), url],
-                   capture_output=True, text=True)
-    # prefer the cleaned en track over the raw en-orig ASR dump
-    if (workdir / "subs.en.json3").exists():
-        return workdir / "subs.en.json3"
-    for f in sorted(workdir.glob("subs*.json3")):
-        return f
+
+    def pick():
+        if (workdir / "subs.en.json3").exists():
+            return workdir / "subs.en.json3"
+        return next(iter(sorted(workdir.glob("subs*.json3"))), None)
+    got = pick()
+    if got:
+        return got
+    for _name, extra in _strategies(cfg):
+        subprocess.run(_cmd(cfg, extra) + ["--skip-download", "--write-auto-subs", "--write-subs", "--sub-langs", "en.*,en",
+                                           "--sub-format", "json3", "--no-playlist", "-o", str(workdir / "subs"), url],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        got = pick()
+        if got:
+            return got
     return None
