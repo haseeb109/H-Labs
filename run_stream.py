@@ -438,11 +438,30 @@ def stage_info(R):
         R.section = (a, b)
         R.stream_len = b - a
         ui(f"case library: only {fmt_tc(a)}-{fmt_tc(b)} of this stream ({fmt_dur(b - a)})")
+    # judge for the prompts / title rule T-03, from the stream title ("/JUDGE STEPHANIE BOYD/", "Judge Raquel West's ...").
+    # Audit 2026-12-05: every stream was planned as "Judge Boyd" (config default) - wrong for any other judge.
+    _jt = judge_from_title(R.meta.get("title"))
+    if _jt and R.cfg.get("judge_name") == config.DEFAULTS.get("judge_name"):
+        R.cfg["judge_name"] = _jt
     # court for the on-screen court line, from the stream title ("... /187TH DISTRICT COURT/ ...") - never a judge's name
     _cm = re.search(r"(\d{1,3})\s*(st|nd|rd|th)\s+district\s+court", R.meta.get("title") or "", re.I)
     R.cfg["court"] = f"{_cm.group(1)}{_cm.group(2).lower()} District Court" if _cm else R.cfg.get("court", "District Court")
     _WORK["stream_len"] = R.stream_len
 
+
+
+_NOT_NAME = {"her", "him", "his", "them", "the", "a", "an", "to", "on", "in", "of", "out", "down", "apart", "after", "for",
+             "with", "off", "up", "back", "says", "said", "is", "was", "and", "or", "at", "it", "this", "that", "room", "court"}
+
+
+def judge_from_title(title):
+    """'TUE., DEC 1/JUDGE STEPHANIE BOYD/187TH ...' -> 'Judge Stephanie Boyd'; "Judge Raquel West's Room 6" -> 'Judge Raquel
+    West'. Only a 2-3 word name that ENDS at a separator (/ | , - 's or the end): 'Judge RIPS Her Apart' is a headline, not a name."""
+    m = re.search(r"\bjudge\s+([A-Za-z][A-Za-z.-]+(?:\s+[A-Za-z][A-Za-z.-]+){1,2}?)(?=\s*(?:/|\||,|\s-\s|'s\b|’s\b|$))",
+                  title or "", re.I)
+    if not m or set(w.lower() for w in m.group(1).split()) & _NOT_NAME:
+        return ""
+    return "Judge " + " ".join(w[:1].upper() + w[1:].lower() for w in m.group(1).split())
 
 
 UPGRADE_RETRY_H = 6.0       # a stream whose full quality YouTube refused is not tried again for this long (each try ~5 min)
@@ -863,7 +882,8 @@ def stage_render(R):
                f"- YouTube may treat this as reused content")
         if hits:
             warn_line = "; ".join(f"{u.get('name')}@{u.get('style')}" for u in hits)
-            (R.work / "plan_report.txt").open("a").write(f"\nREUSE WARNING: {warn_line}\n")
+            with (R.work / "plan_report.txt").open("a", encoding="utf-8") as _f:
+                _f.write(f"\nREUSE WARNING: {warn_line}\n")
     need = tts.chars_needed(R.plan, only, tt=R.cfg.get('_renderer') == 'tt')
     ui(f"voiceover characters this run: {need}")
     if need > R.cfg["tts_confirm_chars"] and not R.a.confirm_tts:

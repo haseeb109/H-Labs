@@ -81,7 +81,6 @@ def refine_case(case, ev, video_path, cfg, next_in=None):
     if floors:
         # a ruling floor BEYOND the brain's window legitimately widens the search (never past the next case)
         hi = max(hi, *[min(fl, (next_in or fl + 1) - 1) for fl in floors])
-        b2 = parse_tc(case["out"])
     for fl in floors:
         if best < fl:
             best = min(fl, hi)
@@ -96,7 +95,11 @@ def refine_case(case, ev, video_path, cfg, next_in=None):
         best = min(best, next_in - 1)
     best = max(best, a + 30)
     if abs(best - out_brain) > w:
-        best = out_brain                                       # never drift beyond the window
+        best = out_brain                                       # never drift beyond the window ...
+        if floors:                                             # ... except for the ruling floor (audit 2026-12-05: the
+            best = max(best, min(max(floors), hi))             # reset cut a ruling that came > window after the brain OUT)
+        if next_in is not None:
+            best = min(best, next_in - 1)
     # confidence: gap to second best + agreeing signal count
     second = -1e9
     t = float(lo)

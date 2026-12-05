@@ -44,3 +44,10 @@ def fmt_chapter(sec):
 def safe_slug(s, n=40):
     s = re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_")
     return s[:n] or "x"
+
+
+def concat_line(path):
+    """One line of an ffmpeg concat list. A ' in the path (a folder like O'Brien, a title with Raquel West's) ends the quoted
+    string and ffmpeg fails with 'Impossible to open' - escaped the ffmpeg way: ' -> '\\''."""
+    from pathlib import Path as _P
+    return "file '" + str(_P(path).resolve()).replace("'", "'\\''") + "'\n"

@@ -14,6 +14,7 @@ OVRenderer is also the base of the style-pack looks (Justice Served, Court Beaco
 named steps (_voice, _plan_pieces, stage_clip, _closing_segments, _finish_video, thumbnail) and a subclass overrides
 only the graphics module (GFX), the per-run geometry / layer stack and its own overlay scheduling.
 """
+from .timeutil import concat_line
 import json
 from PIL import Image
 from pathlib import Path
@@ -134,7 +135,7 @@ class OVRenderer(TTRenderer):
             outs.append(f)
         if len(runs) > 1:
             lst = Path(str(out).replace(".mp4", "_list.txt"))
-            lst.write_text("".join(f"file '{Path(x).resolve()}'\n" for x in outs), encoding="utf-8")
+            lst.write_text("".join(concat_line(Path(x)) for x in outs), encoding="utf-8")
             run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", out])
         return out
 

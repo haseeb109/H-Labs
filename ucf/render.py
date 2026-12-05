@@ -1,5 +1,6 @@
 """ffmpeg renderer: one video = hook + channel intro + [VO card + case + bridge cards]... + final card.
 All segments are normalised to 1920x1080 / 30 fps / H.264 / AAC 48k stereo, then joined with the concat demuxer."""
+from .timeutil import concat_line
 import csv
 import json
 import re
@@ -537,7 +538,7 @@ class Renderer:
         # ----- concat + loudness -----
         ui("  joining + loudness...")
         lst = work / "concat.txt"
-        lst.write_text("".join(f"file '{p.resolve()}'\n" for _, p, _ in segfiles), encoding="utf-8")
+        lst.write_text("".join(concat_line(p) for _, p, _ in segfiles), encoding="utf-8")
         final = outdir / "video.mp4"
         join_segments(lst, final, cfg)
 

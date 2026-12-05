@@ -403,7 +403,13 @@ def _pass_b_once(c, pb, prompt_b, plan, judge, stream_len, segs, cfg, ui, work, 
         # this call's own usage row (other cases may be running at the same time, so not simply the last row)
         _out_b = next((r.get("output", 0) for r in reversed(B.USAGE[n_usage:]) if r.get("label") == label), 0)
         try:
-            vobj = B.extract_json(txt).get("video", {})
+            _j = B.extract_json(txt)
+            # audit 2026-12-05: a reply that IS the video object (no {"video": ...} wrapper) was read as an empty video,
+            # and a non-object "video" crashed this case further down. Both are read / sent back now.
+            vobj = _j.get("video") if isinstance(_j.get("video"), dict) else (
+                _j if isinstance(_j, dict) and ("titles" in _j or "hook" in _j or "vo1" in _j) else None)
+            if vobj is None:
+                raise ValueError('no "video" object in the reply')
         except (ValueError, AttributeError) as e:  # repair round: the reply goes back with the reason
             vobj, berrs = None, [f"Pass B: not valid JSON ({e})"]
             msgs_b = [msgs_b[0], {"role": "assistant", "content": txt}, {"role": "user", "content": berrs[0]}]

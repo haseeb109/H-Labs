@@ -302,7 +302,8 @@ def c_render():
         if not applied:
             raise RuntimeError("the watermark was not drawn into the segment -> send this check to the owner")
         lst = tmp / "list.txt"
-        lst.write_text(f"file '{seg.resolve()}'\n", encoding="utf-8")
+        from ucf.timeutil import concat_line
+        lst.write_text(concat_line(seg), encoding="utf-8")
         fin = R.join_segments(lst, tmp / "video.mp4", cfg)
         d = R.probe_dur(fin)
         if not fin.exists() or not (9.0 <= d <= 11.0):

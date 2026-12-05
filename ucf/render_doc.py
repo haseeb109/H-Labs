@@ -21,6 +21,7 @@ B-roll from the Pexels/Pixabay library and/or the owner's own folder (ucf.stock.
 The plan is the normal mode-"all" plan. Extra per-video brain fields live in video["doc"] (prompts/shared/doc_styles.md);
 every one of them is optional - the renderer falls back to the plan's own fields, so a video is always made.
 """
+from .timeutil import concat_line
 import json
 import re
 import subprocess
@@ -110,7 +111,7 @@ class DocRenderer(Renderer):
         out = self.work / f"vo_{name}.wav"
         if not out.exists():
             lst = self.work / f"vo_{name}.txt"
-            lst.write_text("".join(f"file '{Path(w).resolve()}'\n" for w in wavs), encoding="utf-8")
+            lst.write_text("".join(concat_line(Path(w)) for w in wavs), encoding="utf-8")
             run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-af", AUDIO_NORM, out])
         return out, probe_dur(out)
 
@@ -1061,7 +1062,7 @@ class DocRenderer(Renderer):
             t += d
         total = t
         lst = self.work / "concat.txt"
-        lst.write_text("".join(f"file '{p.resolve()}'\n" for _, p, *_ in self.pieces), encoding="utf-8")
+        lst.write_text("".join(concat_line(p) for _, p, *_ in self.pieces), encoding="utf-8")
         raw = self.work / "raw.mp4"
         run(["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", raw])
         lib = self.cfg.get("media_library") or self.cfg.get("music_folder") or ""
@@ -1077,7 +1078,7 @@ class DocRenderer(Renderer):
         else:
             self.notes_once("no media library set - no music / SFX (Studio > Settings)")
         l2 = self.work / "final_list.txt"
-        l2.write_text(f"file '{Path(mixed).resolve()}'\n", encoding="utf-8")
+        l2.write_text(concat_line(Path(mixed)), encoding="utf-8")
         final = outdir / "video.mp4"
         join_segments(l2, final, self.cfg)
         # timeline in the shape sheets.py knows (chapters / edit sheet)

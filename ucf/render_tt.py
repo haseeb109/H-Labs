@@ -14,6 +14,7 @@ Every output video is built exactly like this:
 Canvas is 1920x1080. The stream's two-up gallery (1280x360 band of a 1280x720 frame) is cropped and scaled 1.5x
 into a 1920x540 strip at y=270; top/bottom 270 px bands carry the fleur pattern, logo and labels.
 """
+from .timeutil import concat_line
 import os
 import math
 import re
@@ -429,7 +430,7 @@ class TTRenderer(Renderer):
     def _join(self, work, segfiles, outdir, ui):
         ui("  joining + loudness...")
         lst = work / "concat.txt"
-        lst.write_text("".join(f"file '{p.resolve()}'\n" for _, p, _ in segfiles), encoding="utf-8")
+        lst.write_text("".join(concat_line(p) for _, p, _ in segfiles), encoding="utf-8")
         final = outdir / "video.mp4"
         join_segments(lst, final, self.cfg)
         return final

@@ -451,12 +451,12 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
             plan = extract_json(txt)
         except ValueError as e:                    # repair round: the brain gets its own reply back with the reason
             errs = [f"your reply was not valid JSON ({e}). Reply with ONE complete JSON object only."]
-            msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            msgs = [msgs[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             continue
         if not isinstance(plan, dict) or not isinstance(plan.get("cases"), list) or not isinstance(plan.get("videos"), list):
             # 2026-11-28: Hive answered in 3 s with a small object without "cases"; the run then crashed (KeyError 'cases')
             errs = ['your reply has no "cases" / "videos" list - reply with the COMPLETE plan JSON (cases, videos, gaps), nothing else']
-            msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            msgs = [msgs[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             plan = None
             continue
         for n in VAL.autofix(plan, segs, cfg):
@@ -469,7 +469,9 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
         ui(f"  validator: {len(errs)} problem(s) -> sending back")
         fix = ("The validator rejected this plan. Fix EVERY item and return the COMPLETE corrected JSON (same schema):\n- "
                + "\n- ".join(errs[:40]))
-        msgs += [{"role": "assistant", "content": txt}, {"role": "user", "content": fix}]
+        # audit 2026-12-05: only the LAST plan goes back (the conversation grew by a full plan every round and a 3 h docket ran
+        # past the model's context), and it is the plan WITH the script's fixes, so the brain does not undo them
+        msgs = [msgs[0], {"role": "assistant", "content": json.dumps(plan, ensure_ascii=False)}, {"role": "user", "content": fix}]
     if best:
         return best
     return plan, errs or ["the brain gave no plan"], warns

@@ -99,19 +99,28 @@ def _put(path, data, message, must_be_new=False):
 
 
 def _list_dir(path):
-    st, res = _api("GET", f"contents/{path}")
-    if st == 404:
+    """Files directly in <path>/ of the repo: [{"name", "path", "sha"}]. Audit 2026-12-05: the contents API lists at most
+    1,000 files of a folder - with 1,700+ streams the rest were silently missing. The git tree API lists them all."""
+    st, res = _api("GET", "git/trees/HEAD?recursive=1")
+    if st in (404, 409):                                   # empty repo (no commit yet) / no such repo
+        if st == 404:
+            raise LibraryError(f"library repo {repo()} not found - create it (private) and check the library token")
         return []
-    if st != 200 or not isinstance(res, list):
+    if st != 200 or not isinstance(res, dict):
         raise LibraryError(f"GitHub listing {path} failed (HTTP {st}) - check the library token / repo {repo()}")
-    return res
+    if res.get("truncated"):
+        raise LibraryError(f"the library repo {repo()} is too big for one listing - tell the developer")
+    pre = path.strip("/") + "/"
+    return [{"name": t["path"][len(pre):], "path": t["path"], "sha": t.get("sha")} for t in res.get("tree") or []
+            if t.get("type") == "blob" and t.get("path", "").startswith(pre) and "/" not in t["path"][len(pre):]]
 
 
 def _get_json(item):
-    url = item.get("download_url")
-    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {token()}", "User-Agent": "hlabs-library"})
-    with urllib.request.urlopen(req, timeout=40) as r:
-        return json.loads(r.read())
+    """One JSON file of the repo (contents API, base64; files here are a few KB)."""
+    st, res = _api("GET", f"contents/{item['path']}")
+    if st != 200:
+        raise LibraryError(f"GitHub read {item['path']} failed (HTTP {st})")
+    return json.loads(base64.b64decode(res.get("content", "")).decode("utf-8"))
 
 
 def shared():
@@ -132,8 +141,12 @@ def load_all():
         for it in _list_dir("streams"):
             if it.get("name", "").endswith(".json"):
                 p = LOCAL / "streams" / it["name"]
-                if p.exists() and json.loads(p.read_text(encoding="utf-8")).get("_sha") == it.get("sha"):
-                    streams.append(json.loads(p.read_text(encoding="utf-8")))
+                try:
+                    cached = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
+                except (OSError, ValueError):            # a half-written cache file: read it again from GitHub
+                    cached = {}
+                if cached and cached.get("_sha") == it.get("sha"):
+                    streams.append(cached)
                     continue
                 rec = _get_json(it)
                 rec["_sha"] = it.get("sha")
@@ -157,7 +170,10 @@ def load_all():
                 claims[cid] = {"style": "?"}
     else:
         for p in sorted((LOCAL / "streams").glob("*.json")):
-            streams.append(json.loads(p.read_text(encoding="utf-8")))
+            try:
+                streams.append(json.loads(p.read_text(encoding="utf-8")))
+            except (OSError, ValueError):
+                continue
         for p in sorted((LOCAL / "claims").glob("*.json")):
             claims[p.stem] = json.loads(p.read_text(encoding="utf-8"))
     return streams, claims
@@ -226,9 +242,15 @@ def find_cases(lines, cfg, save=None):
     bcfg = B.cfg_for(cfg, cfg.get("brain_pass_a") or cfg.get("brain", "hive")) if cfg.get("brain") in B.PROVIDERS else cfg
     bcfg["_usage_label"] = "library index"
     txt = B.stream_and_save([{"role": "user", "content": prompt}], bcfg, save)
-    raw = B.extract_json(txt).get("cases") or []
+    try:
+        j = B.extract_json(txt)
+    except ValueError as e:
+        raise LibraryError(f"the brain's case list was not valid JSON ({e}) - index this stream again")
+    raw = (j.get("cases") if isinstance(j, dict) else j if isinstance(j, list) else None) or []
     out = []
     for c in raw:
+        if not isinstance(c, dict):
+            continue
         try:
             a, b = parse_tc(c["in"]), parse_tc(c["out"])
         except (KeyError, TypeError, ValueError):
@@ -239,8 +261,14 @@ def find_cases(lines, cfg, save=None):
             (k for k in CATEGORIES if str(c.get("category", "")).lower()[:5] in k.lower()), "Probation & Bond")
         out.append({"name": str(c.get("name") or "Unknown")[:60], "charge": str(c.get("charge") or "")[:90], "category": cat,
                     "sub": str(c.get("sub") or "")[:30], "in": fmt_tc(a, False), "out": fmt_tc(b, False),
-                    "minutes": round((b - a) / 60, 1), "score": int(c.get("score") or 5), "story": str(c.get("story") or "")[:300]})
+                    "minutes": round((b - a) / 60, 1), "score": _score(c.get("score")), "story": str(c.get("story") or "")[:300]})
     return out
+
+
+def _score(x):
+    """'7', 7.5, '8/10' -> 1..10 (a brain that wrote '8/10' used to stop the whole index with a ValueError)."""
+    m = re.search(r"\d+(\.\d+)?", str(x if x is not None else ""))
+    return max(1, min(10, round(float(m.group(0))))) if m else 5
 
 
 def index_stream(url, cfg, ui=print, force=False):

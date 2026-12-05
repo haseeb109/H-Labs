@@ -237,6 +237,7 @@ class Studio:
             if n not in j["failed_videos"]:
                 j["failed_videos"].append(n)
             j["error"] = m.group(2)[:300]
+        s = re.sub(r"^\d\d:\d\d:\d\d ", "", s)                    # ui() lines start with the time: "11:55:17 NOTHING TO MAKE"
         if re.match(r"^[A-Z]\w*(?:Error|Exception): ", s):     # the last line of a traceback = the real cause
             j["error"] = s[:300]
         elif s.startswith("ERROR: [youtube]"):                    # yt-dlp: the download goes on to the next way
@@ -273,7 +274,9 @@ class Studio:
                 self.save()
         rc = p.wait()
         with self.lock:
-            nothing = any(x.startswith("NOTHING TO MAKE") for x in j["log"][-40:])
+            # audit 2026-12-05: ui() puts the time first ("11:55:17 NOTHING TO MAKE"), so startswith never matched and an
+            # empty run showed "done"
+            nothing = any(re.match(r"^(?:\d\d:\d\d:\d\d )?NOTHING TO MAKE", x) for x in j["log"][-40:])
             if j.get("note") == "stopped by you":
                 j["status"] = "stopped"
             elif nothing:
@@ -306,7 +309,16 @@ class Studio:
                     continue
                 j = next((x for x in self.jobs if x["status"] == "queued"), None)
             if j:
-                self._run(j)
+                try:
+                    self._run(j)
+                except Exception as e:  # noqa - one broken job must never stop the queue thread (every later job would wait)
+                    with self.lock:
+                        j.update(status="failed", error=f"Studio error: {type(e).__name__}: {e}"[:300], ended=_now())
+                        self.proc, self.current = None, None
+                    try:
+                        self.save()
+                    except OSError:
+                        pass
 
     # ------------------------------------------------------------------ machine, probe, stats
     def _check_machine(self):
@@ -594,12 +606,15 @@ def case_make(studio, d):
     cid, style = str(d.get("id") or ""), str(d.get("style") or "")
     if style not in {s["id"] for s in styles()}:
         return {"ok": False, "error": "choose a style"}
-    streams, claims = L.load_all()
-    row = next((r for r in L.table(streams, claims) if r["id"] == cid), None)
-    if not row:
-        return {"ok": False, "error": "case not found - refresh"}
-    if not L.claim(cid, style, str(d.get("editor") or "")[:40], pc_name()):
-        return {"ok": False, "error": "someone already took this case - refresh"}
+    try:
+        streams, claims = L.load_all()
+        row = next((r for r in L.table(streams, claims) if r["id"] == cid), None)
+        if not row:
+            return {"ok": False, "error": "case not found - refresh"}
+        if not L.claim(cid, style, str(d.get("editor") or "")[:40], pc_name()):
+            return {"ok": False, "error": "someone already took this case - refresh"}
+    except L.LibraryError as e:                  # GitHub down / token wrong: a clear line in the page, not a server error
+        return {"ok": False, "error": str(e)}
     opts = dict(d.get("options") or {}, section=f"{row['in']}-{row['out']}")
     ids = studio.add([row["url"]], style, "asis", opts)
     return {"ok": True, "added": ids}
