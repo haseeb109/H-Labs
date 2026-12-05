@@ -3045,6 +3045,54 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t72_audit_fixes():
+    """2026-12-05 A-Z audit: each line is a bug found by reading the code (not yet seen in a run, or seen once)."""
+    import importlib
+    from ucf import local_src, transcript as T, validate_v10 as V10, sheets, timeutil, library as L
+    rs = importlib.import_module("run_stream")
+    # local files: "...Meeting Room 6" / "...Room 7" shared one work folder (cut at 40 characters)
+    a = local_src.stream_id("Judge Raquel West's Personal Meeting Room 6.mp4")
+    b = local_src.stream_id("Judge Raquel West's Personal Meeting Room 7.mp4")
+    assert a != b and local_src.stream_id("short.mp4") == "local_short", (a, b)
+    # judge from the stream title (every stream was planned as "Judge Boyd")
+    assert rs.judge_from_title("TUE., DEC 1, 2026/JUDGE STEPHANIE BOYD/187TH DISTRICT COURT") == "Judge Stephanie Boyd"
+    assert rs.judge_from_title("Judge Raquel West's Personal Meeting Room 6") == "Judge Raquel West"
+    assert rs.judge_from_title("118 Missed Calls - Judge RIPS Her Apart") == ""
+    # SRT cue numbers / WebVTT without hours / upper-case extension
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        (tmp / "a.SRT").write_text("\ufeff1\n00:00:01,500 --> 00:00:03,000\nhello there\n\n2\n00:00:04,000 --> 00:00:05,000\n47\n",
+                                   encoding="utf-8")
+        (tmp / "b.vtt").write_text("WEBVTT\n\n01:02.500 --> 01:05.000\nno hours\n", encoding="utf-8")
+        sa, sb = T.load_any(tmp / "a.SRT"), T.load_any(tmp / "b.vtt")
+        assert [x["text"] for x in sa] == ["hello there", "47"] and sb[0]["start"] == 62.5, (sa, sb)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    # spoken numbers with "and"
+    assert 118 in V10.extract_numbers("a hundred and eighteen times")
+    # ffmpeg concat list with ' in the path
+    assert timeutil.concat_line("/x/O'Brien/a.mp4").endswith("O'\\''Brien/a.mp4'\n")
+    assert timeutil.safe_slug("José Núñez", 24) == "Jose_Nunez"
+    # chapters: a video without "chapters" no longer crashes the metadata step
+    assert sheets.chapters({"case_ids": [1]}, {}, {}) == []
+    # library: every stream listed (the contents API stopped at 1,000), "8/10" scores
+    real = L._api
+    L._api = lambda m, p, b=None, tok=None: (200, {"tree": [{"path": f"streams/s{i}.json", "type": "blob", "sha": str(i)}
+                                                            for i in range(1700)]})
+    try:
+        assert len(L._list_dir("streams")) == 1700
+    finally:
+        L._api = real
+    assert L._score("8/10") == 8 and L._score(None) == 5
+    # Studio: "NOTHING TO MAKE" behind the time stamp is "nothing", not "done"
+    src = (ROOT / "tools" / "studio" / "server.py").read_text(encoding="utf-8")
+    assert 'NOTHING TO MAKE", x)' in src and "one broken job must never stop the queue thread" in src
+    # boundary: the drift reset keeps the ruling floor
+    bsrc = (ROOT / "ucf" / "boundary.py").read_text(encoding="utf-8")
+    assert "except for the ruling floor" in bsrc
+    return "work folders unique, judge from title, SRT/VTT, numbers, concat quotes, chapters, 1,700 library streams, Studio status"
+
+
 def t71_empty_inventory_asked_again():
     """2026-12-05 ZWZ10lo41_Y: Hive answered a 1:10 docket with no cases; the hole filler marked the whole stream NON-CASE and
     the run ended 'NOTHING TO MAKE'. An empty list is now a stub (asked again); a hole over half the stream is never filled.
@@ -3340,6 +3388,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(72, "A-Z audit fixes", t72_audit_fixes)
     check(71, "empty case list from the brain is asked again", t71_empty_inventory_asked_again)
     check(70, "own file: sound check + chapters made by the script", t70_own_file_sound_and_chapters)
     check(69, "empty transcript: made again, never planned", t69_empty_transcript_never_planned)
