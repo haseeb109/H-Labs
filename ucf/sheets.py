@@ -35,11 +35,16 @@ def midrolls(video, by_id, tl):
 
 def chapters(video, by_id, tl):
     out = []
-    for ch in video["chapters"]:
-        cid = TL.find_case_for_tc(video, by_id, parse_tc(ch["tc"]))
-        o = TL.src_to_out(tl, cid, parse_tc(ch["tc"])) if cid else None
+    for ch in video.get("chapters") or []:             # audit 2026-12-05: a video without chapters crashed the metadata step
+        try:
+            t = parse_tc(ch.get("tc"))
+        except (AttributeError, TypeError, ValueError):
+            continue
+        cid = TL.find_case_for_tc(video, by_id, t)
+        o = TL.src_to_out(tl, cid, t) if cid is not None else None
         if o is not None:
-            out.append((o, ch["label"]))
+            out.append((o, str(ch.get("label") or "")))
+    out.sort(key=lambda x: x[0])
     if out:
         out[0] = (0.0, out[0][1])        # chapter list must start at 00:00 (hook+intro sit in the first chapter)
     # YouTube needs >=10 s between chapters

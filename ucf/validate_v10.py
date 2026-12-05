@@ -42,8 +42,13 @@ def extract_numbers(text):
     while i < len(words):
         if words[i] in _ONES or words[i] in MULTI:
             acc, cur = 0, 0
-            while i < len(words) and (words[i] in _ONES or words[i] in MULTI):
+            while i < len(words) and (words[i] in _ONES or words[i] in MULTI or (
+                    # "a hundred AND eighteen" = 118 (audit 2026-12-05: the title's 118 was "not in the transcript")
+                    words[i] == "and" and i > 0 and words[i - 1] in MULTI and i + 1 < len(words) and words[i + 1] in _ONES)):
                 w = words[i]
+                if w == "and":
+                    i += 1
+                    continue
                 if w in _ONES:
                     cur += _ONES[w]
                 elif w == "hundred":
