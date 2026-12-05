@@ -65,6 +65,9 @@ def _merge_static(pngs, out):
 class OVRenderer(TTRenderer):
     GFX = G                     # the look's graphics module (HTML -> PNG); a style pack swaps it
     GFX_DIR = "_ov_gfx"         # work_dir subfolder for the generated graphics
+    # Overruled alternates SUBSCRIBE with a "who was right? comment below" pill. Looks built on this class (Justice Served,
+    # Court Beacon) have no comment graphic: 2026-12-06 every Justice Served video failed with KeyError 'comment'.
+    COMMENT_CTA = True
 
     def __init__(self, cfg, sources, root):
         # Renderer base only: the Overruled look has no fleur-de-lis canvas / gavel assets to build
@@ -325,7 +328,7 @@ class OVRenderer(TTRenderer):
         k = 1
         while c0 + PILL_EVERY * k < cend - 45:
             t = c0 + PILL_EVERY * k
-            ev.append(("pill" if k % 2 else "comment", t, t + PILL_LEN))
+            ev.append(("comment" if getattr(self, "COMMENT_CTA", True) and not k % 2 else "pill", t, t + PILL_LEN))
             k += 1
         mid = (c0 + cend) / 2.0
         best = None

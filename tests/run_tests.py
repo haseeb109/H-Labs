@@ -3045,6 +3045,28 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t73_subscribe_kinds_per_look():
+    """2026-12-06 HZWINDFWMN0: the Overruled 'comment below' pill (2026-12-02) was scheduled in every look built on the OV
+    renderer; Justice Served / Court Beacon have no such graphic -> every video failed with KeyError 'comment'. Each look may
+    only get the reminder kinds its own graphics map draws."""
+    import importlib.util
+    import re
+    from ucf import render_ov as RO
+    for name, path, cls, gfx in (("js", "styles/justice_served/engine/render_js.py", "JSRenderer", "JG"),
+                                 ("cb", "styles/court_beacon/engine/render_cb.py", "CBRenderer", "CG")):
+        sp = importlib.util.spec_from_file_location("t73_" + name, ROOT / path)
+        m = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(m)
+        C = getattr(m, cls)
+        kinds = {k for k, _, _ in C.schedule_subs(C.__new__(C), [(0, 1800), (1800, 3000)], 3100, [])}
+        src = (ROOT / path).read_text(encoding="utf-8")
+        drawn = set(re.findall(r'"(\w+)": ' + gfx + r'\.', src))
+        assert kinds <= drawn, (name, kinds, drawn)
+    ov = {k for k, _, _ in RO.OVRenderer.schedule_subs(RO.OVRenderer.__new__(RO.OVRenderer), [(0, 1800)], 1900, [])}
+    assert "comment" in ov and "pill" in ov, ov
+    return "Justice Served + Court Beacon: only kinds they can draw; Overruled keeps subscribe + comment"
+
+
 def t72_audit_fixes():
     """2026-12-05 A-Z audit: each line is a bug found by reading the code (not yet seen in a run, or seen once)."""
     import importlib
@@ -3388,6 +3410,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)
     check(72, "A-Z audit fixes", t72_audit_fixes)
     check(71, "empty case list from the brain is asked again", t71_empty_inventory_asked_again)
     check(70, "own file: sound check + chapters made by the script", t70_own_file_sound_and_chapters)

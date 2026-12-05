@@ -109,6 +109,7 @@ def _tile_label(template, i):
 
 
 class CBRenderer(OVRenderer):
+    COMMENT_CTA = False         # no comment pill in this look (only SUBSCRIBE reminders)
     GFX = CG                    # the Court Beacon graphics (cb_gfx)
     GFX_DIR = "_cb_gfx"
 
@@ -390,7 +391,7 @@ class CBRenderer(OVRenderer):
                                 s, e = max(s0, g0), min(e0, g0 + d)
                                 if e - s < 1.0:
                                     continue
-                                png = {"pill": CG.sub_pill, "banner": CG.sub_banner, "button": CG.sub_button}[kind](gf(f"sub_{kind}"))
+                                png = {"pill": CG.sub_pill, "banner": CG.sub_banner, "button": CG.sub_button}.get(kind, CG.sub_pill)(gf(f"sub_{kind}"))
                                 lay.append(dict(png=png, s=s - g0, e=e - g0, fin=0.6, fout=0.6))
                         self.stage_clip(sname, a, b, p, mode=mode, layers=lay)
                     seg("case", p, case_id=cid, src=sname, a=a, b=b)

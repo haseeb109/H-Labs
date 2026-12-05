@@ -66,6 +66,7 @@ def js_geometry(layout, template, active):
 
 
 class JSRenderer(OVRenderer):
+    COMMENT_CTA = False         # no comment pill in this look (only SUBSCRIBE reminders)
     GFX = JG                    # the Justice Served graphics (js_gfx), same call shapes as ov_gfx
     GFX_DIR = "_js_gfx"
 
@@ -225,7 +226,7 @@ class JSRenderer(OVRenderer):
                         s, e = max(s0, pc["g0"]), min(e0, pc["g0"] + d)
                         if e - s < 1.0:
                             continue
-                        png = {"pill": JG.pill, "banner": JG.banner, "button": JG.corner_button}[kind](gf(f"sub_{kind}"))
+                        png = {"pill": JG.pill, "banner": JG.banner, "button": JG.corner_button}.get(kind, JG.pill)(gf(f"sub_{kind}"))
                         lay.append(dict(png=png, s=s - pc["g0"], e=e - pc["g0"], fin=0.6, fout=0.6))
                     f0, f1 = pc["el"] / pc["tot"], (pc["el"] + d) / pc["tot"]
                     self.stage_clip(sname, pc["a"], pc["b"], p, layers=lay, brief=brief_fn, brief_first=10.5 if j == 0 else None,
