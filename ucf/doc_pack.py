@@ -210,11 +210,13 @@ def sanitize(v, case, all_cases, segs=None, cfg=None):
     v["titles"] = ts
     v["title"] = next(_text(t["text"]) for t in ts if t.get("primary"))
     v["backup_title"] = next((_text(t["text"]) for t in ts if not t.get("primary")), v["title"])
+    from . import judges as _J
+    _st = _J.state(cfg or {})
     q = _text(case.get("question")) or f"What happened to {name}?"
     desc = v.get("description") if isinstance(v.get("description"), dict) else {}
     defaults = {"first_line": q, "what_happens": _sentence(case.get("story") or f"{name} stands before the judge on {charge}.", 400),
                 "search_question": q, "answer": _sentence(" ".join(x for x in (case.get("story"), case.get("ends_on")) if x), 700),
-                "related_question": f"What does {charge.lower()} carry in Texas?"}
+                "related_question": f"What does {charge.lower()} carry" + (f" in {_st}?" if _st else "?")}
     filled = [k for k, dv in defaults.items() if not _text(desc.get(k))]
     for k in filled:
         desc[k] = defaults[k]

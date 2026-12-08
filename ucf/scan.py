@@ -41,13 +41,15 @@ def _seg_at(idx, pos):
     return lo
 
 
-def pass1(segs):
+def pass1(segs, extra=None):
+    """`extra`: the chosen judge's own call-out regexes (ucf/judges.py), on top of the built-in markers."""
     text, idx = _stream_text(segs)
     hits = []
-    for rx in (MARK_RE, ARE_YOU):
+    mark = re.compile("|".join(MARKERS + list(extra)), re.I) if extra else MARK_RE
+    for rx in (mark, ARE_YOU):
         for m in rx.finditer(text):
             si = _seg_at(idx, m.start())
-            hits.append({"t": segs[si]["start"], "phrase": m.group(0).strip().lower() if rx is MARK_RE
+            hits.append({"t": segs[si]["start"], "phrase": m.group(0).strip().lower() if rx is mark
                          else m.group(0).strip()})
     hits.sort(key=lambda h: h["t"])
     # drop literal duplicates at same second
@@ -94,8 +96,8 @@ def pass2(clusters, stream_len, segs, min_gap=180.0):
     return gaps
 
 
-def report(segs, stream_len):
-    hits = pass1(segs)
+def report(segs, stream_len, extra=None):
+    hits = pass1(segs, extra)
     cl = cluster(hits)
     g2 = pass2(cl, stream_len, segs)
     da = dead_air(segs, stream_len=stream_len)

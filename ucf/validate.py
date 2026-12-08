@@ -38,24 +38,27 @@ _NOT_CALL = re.compile(r"\b(true|not true|finding|finds|found|violat\w*|paragrap
                        r"sentenc\w*|probation|condition)\b", re.I)
 
 
-# a case START in courts that do not say "calling CR####" (2026-12-08, Judge Culotta: "State of Ohio versus ...", "case number
-# ...", "we're on the record in ..."): any of these within 30 s of IN counts as the call-out
-_IN_CALL = re.compile(r"\bcalling\b|\bCR\s?\d{3,}|\bcause (no|number)|\bcase (no\b|number)|\bdocket (no\b|number)|"
-                      r"\b(versus|vs)\b|\bin the matter of\b|\bon the record\b|\b(next|first|last) (case|matter|one)\b|"
-                      r"\b(state|people|city|commonwealth|county|village|township) of \w+ (v|vs|versus)\b|\bcall (the )?(case|matter)\b", re.I)
+from . import judges as J
+
+# a case START, any known court (no judge chosen / found): "calling", "State of Ohio versus", "case number", "we're here on" ...
+_IN_CALL = J._rx(J._GENERIC)
 _STRICT_CALL = re.compile(r"\bcalling\b|\bCR\s?\d{3,}|\bcause (no|number)", re.I)
 
 
-def calls_cases(segs, n_used=0):
-    """True when this court announces its cases the way the C-04 IN rule expects ("calling CR2469", "cause number ...").
-    A court that never says it (1 call-out in a 1:38 Ohio stream) cannot satisfy the rule - it becomes a warning there."""
-    hits = sum(1 for x in segs or [] if _STRICT_CALL.search(x.get("text") or ""))
+def calls_cases(segs, n_used=0, rx=_STRICT_CALL):
+    """True when this court announces its cases the way the IN rule expects (`rx`: the chosen judge's call-out, else
+    "calling CR####"). A court that never says it (1 call-out in a 1:38 stream) cannot satisfy the rule - a warning there."""
+    hits = sum(1 for x in segs or [] if rx.search(x.get("text") or ""))
     return hits >= max(2, n_used // 2)
 
 
-def is_callout(text):
-    """True when a transcript line calls / announces a (new) case, not when it only mentions a cause number."""
+def is_callout(text, cfg=None):
+    """True when a transcript line calls / announces a (new) case, not when it only mentions a cause number.
+    With a judge chosen (cfg _judge) that judge's own call-out words decide (Boyd: the original rule below)."""
     t = text or ""
+    nc = J.new_case_re(cfg)
+    if nc is not None:
+        return bool(nc.search(t))
     if _CALL_STRONG.search(t):
         return True
     return bool(_CALL_CAUSE.search(t) and _CALL_CONTEXT.search(t) and not _NOT_CALL.search(t))
@@ -378,7 +381,9 @@ def _validate(plan, stream_len, segs=None, cfg=None):
 
     # ---------- cases ----------
     spans = []
-    _calls = None                    # does this court say "calling CR####"? (worked out once, only when an IN needs it)
+    _calls = None                    # does this court say its call-out words? (worked out once, only when an IN needs it)
+    _start_rx = J.start_re(cfg)
+    _call_eg = (J.profile(cfg) or {}).get("example") or "'calling CR####'"
     for c in cases:
         cid = c.get("id")
         w = f"case {cid} ({c.get('name')})"
@@ -396,11 +401,12 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         # LOCKED: a case starts where the judge CALLS it ("calling CR2469 ...") unless it is a jury-trial resume
         if segs is not None and c.get("status") == "used" and not c.get("resume"):
             near = " ".join(x["text"] for x in segs if a - 3 <= x["start"] <= a + 30)
-            if not _IN_CALL.search(near):
+            if not _start_rx.search(near):
                 if _calls is None:
-                    _calls = calls_cases(segs, sum(1 for x in cases if x.get("status") == "used"))
+                    _calls = calls_cases(segs, sum(1 for x in cases if x.get("status") == "used"),
+                                         _start_rx if J.profile(cfg) else _STRICT_CALL)
                 (E if _calls else W).append(
-                    f"{w}: IN {c['in']} is not where the judge calls the case (no 'calling CR####' within 30 s) - "
+                    f"{w}: IN {c['in']} is not where the judge calls the case (no call-out like {_call_eg} within 30 s) - "
                     "start at the call-out, or set \"resume\": true for a jury-trial continuation")
         if c.get("status") not in ("used", "carried", "rejected", "skipped"):
             E.append(f"{w}: status must be used|carried|rejected|skipped")
@@ -420,7 +426,7 @@ def _validate(plan, stream_len, segs=None, cfg=None):
             if c.get("status") == "used" and segs is not None and not cfg.get("_asis"):   # as-is: other hearings stay inside
                 # "recall_ok": ["1:12:40"] = the brain says that call-out is THIS case called again (after a break), not a new case
                 ok_at = [t for t in (_tc(x, w + " recall_ok", []) for x in (c.get("recall_ok") or [])) if t is not None]
-                hit = next((x for x in segs if a + 30 < x["start"] < b - 1 and is_callout(x["text"])
+                hit = next((x for x in segs if a + 30 < x["start"] < b - 1 and is_callout(x["text"], cfg)
                             and not any(abs(x["start"] - t) <= 15 for t in ok_at)), None)
                 if hit:
                     E.append(f"{w}: C-04 at {fmt_tc(hit['start'], False)} the transcript says \"{hit['text'].strip()[:90]}\" - if that is a "

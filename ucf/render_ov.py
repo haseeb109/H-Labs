@@ -506,7 +506,7 @@ class OVRenderer(TTRenderer):
             sname = srcname(c)
             name, kicker, sub, rows = self._case_info(plan, c, i + 1)
             lt_png = G.lower_third(kicker, name, sub, gf(f"lt_{cid}"))
-            tick_png = G.ticker(f"CASE {i + 1}", f"{name}  ·  187th District Court · Bexar County", gf(f"tick_{cid}"))
+            tick_png = G.ticker(f"CASE {i + 1}", f"{name}  ·  " + self.cfg.get("court_ticker", "187th District Court · Bexar County"), gf(f"tick_{cid}"))
             brief_fn = lambda geom, rows=rows, i=i, cid=cid: G.brief(f"CASE {i + 1}", rows, geom, gf(f"brief_{cid}"))   # noqa: E731
             for pc in [p for p in pieces if p["cid"] == cid]:
                 j = pc["j"]

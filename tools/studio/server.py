@@ -1067,6 +1067,10 @@ def make_handler(studio):
                     return self._send(200, studio.snapshot())
                 if u.path == "/api/styles":
                     return self._send(200, styles())
+                if u.path == "/api/judges":
+                    from ucf import judges as _J
+                    return self._send(200, [{"id": k, "name": n, "example": (_J.JUDGES.get(k) or {}).get("example", "")}
+                                            for k, n in _J.choices()])
                 if u.path == "/api/library":
                     return self._send(200, library())
                 if u.path == "/api/cases":

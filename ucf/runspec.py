@@ -26,6 +26,7 @@ def build_run_command(python, url_or_path, style, mode, options=None, script=Non
       queued False            True -> --queued (bulk queue / Studio: one report at the end, no pop-ups per stream)
       only [1, 3]             --only 1,3
       transcript_file "..."   --transcript-file (your own transcript for a local video)
+      judge "culotta"         --judge (left out for "auto": the stream title decides)
     """
     o = dict(options or {})
     if mode == "download":                     # download only (tools/download_only.py): no style, brain or render options
@@ -40,6 +41,8 @@ def build_run_command(python, url_or_path, style, mode, options=None, script=Non
     if o.get("brain"):
         cmd += ["--brain", str(o["brain"])]
     cmd += ["--style", str(style), "--mode", str(mode)]
+    if o.get("judge") and str(o["judge"]).lower() != "auto":
+        cmd += ["--judge", str(o["judge"]).lower()]
     if o.get("queued"):
         cmd.append("--queued")
     if mode in ("all", "clips") and str(o.get("min_case", "")) in ("5", "8"):

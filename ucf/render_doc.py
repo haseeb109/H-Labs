@@ -938,6 +938,9 @@ class DocRenderer(Renderer):
 
     def penalty(self, name):
         lvl = (self.doc.get("charge_level") or "").strip()
+        from . import judges as _J
+        if _J.state(self.cfg) != "Texas":                 # Texas Penal Code ranges: never on another state's case
+            return
         png = paper.penalty_card(_short(self.facts.get("charges", ""), 48), lvl, self.png("pen.png"), self.pal)
         if png:
             p = self.work / f"{name}_pen.mp4"

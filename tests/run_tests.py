@@ -3047,6 +3047,61 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t75_judge_call_outs():
+    """2026-12-08 owner: every judge calls a case in their own words (LOCKED per judge); Studio has a Judge drop-down."""
+    from ucf import judges as J, validate as VAL, scan, brain as B
+    from ucf.runspec import build_run_command
+    assert [k for k, _ in J.choices()] == ["auto", "boyd", "west", "odonnell", "culotta"]
+    assert J.resolve("culotta", "anything")[0] == "culotta"
+    assert J.resolve("auto", "Judge Raquel West's Personal Meeting Room") == ("west", "stream title")
+    assert J.resolve("", "Judge Vincent A. Culotta livestream")[0] == "culotta"
+    assert J.resolve("auto", "/JUDGE STEPHANIE BOYD/ 187TH DISTRICT COURT")[0] == "boyd"
+    assert J.resolve("auto", "Some other court")[0] is None
+    # each judge's own example line is a call-out for that judge
+    lines = {"west": "cause numbers 25 DCCR 1448 and 1449", "odonnell": "All right, we're here on Stephanie Dole's 26 316 245 violation",
+             "culotta": "state of Ohio versus Michael P. McCarthy. This is case 25CR 1246.",
+             "boyd": "the court is calling cause number 2024CR2469"}
+    for k, line in lines.items():
+        cfg = {"_judge": k}
+        assert J.start_re(cfg).search(line), (k, line)
+        assert VAL.is_callout(line, cfg), (k, line)
+    assert not VAL.is_callout("the court finds you guilty and sentences you to 3 years", {"_judge": "culotta"})
+    assert VAL.is_callout("The court is calling cause number 2023CR1234, State of Texas versus Smith", {"_judge": "boyd"})
+    assert not VAL.is_callout("In cause number 3 how do you plead", {"_judge": "boyd"})          # Boyd: the original rule
+    # scan finds Culotta's call-outs (the built-in markers alone found 1 in a 1:38 stream)
+    segs = [{"start": 10.0 + 300 * i, "end": 14.0 + 300 * i, "text": f"State of Ohio versus Person {i}. This is case 25CR 12{i}0."}
+            for i in range(4)]
+    n_plain = len(scan.report(segs, 1500)["clusters"])
+    n_judge = len(scan.report(segs, 1500, extra=J.scan_markers({"_judge": "culotta"}))["clusters"])
+    assert n_judge == 4 and n_judge > n_plain, (n_plain, n_judge)
+    # the brain gets this court's call-out word for word
+    r = J.prompt_rule({"_judge": "culotta"})
+    assert "State of Ohio versus Michael P. McCarthy" in r and "LOCKED" in r
+    assert "Judge Raquel West" in J.prompt_rule({})
+    assert "prompt_rule" in (ROOT / "ucf" / "brain.py").read_text(encoding="utf-8")
+    # tags / credit / on-screen lines: never Judge Boyd's court on another judge's video
+    cfg = {"_judge": "culotta", "base_tags": ["justice served", "judge boyd", "187th district court", "bexar county", "court"],
+           "source_credit": "Source footage: public proceedings of the 187th District Court, Bexar County, Texas ({source_url})"}
+    assert J.retarget_meta(cfg) == 3
+    assert "judge culotta" in cfg["base_tags"] and not any("boyd" in t or "bexar" in t for t in cfg["base_tags"]), cfg
+    assert "Bexar" not in cfg["source_credit"] and "{source_url}" in cfg["source_credit"]
+    boyd = {"_judge": "boyd", "base_tags": ["judge boyd"]}
+    assert J.retarget_meta(boyd) == 0 and boyd["base_tags"] == ["judge boyd"]
+    assert J.place_line({"_judge": "culotta"}) == "Judge Vincent A. Culotta · Ohio"
+    assert J.place_line({"_judge": "boyd"}) == "187th District Court · Bexar County"
+    assert J.state({"_judge": "west"}) == "" and J.state({"_judge": "boyd"}) == "Texas"
+    for f in ("ucf/render_ov.py", "styles/justice_served/engine/render_js.py"):
+        assert "court_ticker" in (ROOT / f).read_text(encoding="utf-8"), f
+    # Studio -> run command
+    cmd = build_run_command("py", "https://youtu.be/x", "justice_served", "all", {"judge": "west"})
+    assert cmd[cmd.index("--judge") + 1] == "west"
+    assert "--judge" not in build_run_command("py", "https://youtu.be/x", "justice_served", "all", {"judge": "auto"})
+    js = (ROOT / "tools" / "studio" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "/api/judges" in js and "judge: nr.judge" in js
+    assert '"/api/judges"' in (ROOT / "tools" / "studio" / "server.py").read_text(encoding="utf-8")
+    return "4 judges, each call-out locked: scan + brain + validator + Studio drop-down; Boyd's tags / court never on others"
+
+
 def t74_four_logs_2026_12_08():
     """The 4 failed runs of 2026-12-08: internet drop during download (9z80cTLOxHY), a broken 0:14-of-3:32 copy (h45EbiMwcCI),
     captions stopping at 1:44 of 4:05 (A6JHZw-Pqbk), a court that never says 'calling' + OUT past the stream end + the run
@@ -3517,6 +3572,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)
     check(72, "A-Z audit fixes", t72_audit_fixes)

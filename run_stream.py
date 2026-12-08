@@ -272,6 +272,8 @@ def parse_args(argv=None):
     ap.add_argument("--only", help="video numbers to render, e.g. 1,3")
     ap.add_argument("--confirm-tts", action="store_true")
     ap.add_argument("--brain", choices=["hive", "anthropic", "deepseek", "openai", "manual", "mock"])
+    ap.add_argument("--judge", help="whose court this is: auto (from the stream title) | boyd | west | odonnell | culotta - "
+                                    "decides how a case is CALLED (ucf/judges.py, locked per judge)")
     ap.add_argument("--style", help="editing style id from styles/<id>/style.json (e.g. trial_tales)")
     ap.add_argument("--mode", help="run mode: 30 (20-40 min videos) | 60 (50-70 min) | all (one video per case, ranked) | "
                                    "clips (one clean clip per case + editor guide, no overlays / voice / watermark) | "
@@ -447,6 +449,27 @@ def stage_info(R):
     _jt = judge_from_title(R.meta.get("title"))
     if _jt and R.cfg.get("judge_name") == config.DEFAULTS.get("judge_name"):
         R.cfg["judge_name"] = _jt
+    # 2026-12-08: each judge calls a case in their own words (Boyd "calling CR2469", Culotta "State of Ohio versus ... This is
+    # case 25CR 1246") - the chosen / detected judge decides the scan markers, the brain's CASE START rule and the IN check
+    from ucf import judges as _JG
+    _jid, _how = _JG.resolve(getattr(R.a, "judge", None), R.meta.get("title"))
+    R.cfg["_judge"] = _jid or ""
+    if _jid:
+        R.cfg["judge_name"] = _JG.JUDGES[_jid]["name"]
+        ui(f"judge: {_JG.JUDGES[_jid]['name']} ({_how}) - a case starts at: {_JG.JUDGES[_jid]['example']}")
+    if (not _jid and "boyd" in (R.cfg.get("judge_name") or "").lower()) or _jid == "boyd":
+        pass                                        # Judge Boyd: the style's tags / credit are hers
+    else:
+        R.cfg["_judge_known"] = bool(_jid)
+        if _JG.retarget_meta(R.cfg, R.cfg.get("judge_name")):
+            ui("  tags / description credit: Judge Boyd's court lines left out (not her stream)")
+        # on-screen: never "187th District Court · Bexar County, Texas" on another judge's video
+        R.cfg["court_ticker"] = _JG.place_line(R.cfg)
+        if "court_line" not in R.cfg or "bexar" in str(R.cfg.get("court_line")).lower():
+            R.cfg["court_line"] = R.cfg["court_ticker"]
+    if not _jid:
+        ui(f"judge: {R.cfg.get('judge_name')} (not in the judge list - any usual call-out counts; choose the judge in Studio "
+           "if the cases start in the wrong place)")
     # court for the on-screen court line, from the stream title ("... /187TH DISTRICT COURT/ ...") - never a judge's name
     _cm = re.search(r"(\d{1,3})\s*(st|nd|rd|th)\s+district\s+court", R.meta.get("title") or "", re.I)
     R.cfg["court"] = f"{_cm.group(1)}{_cm.group(2).lower()} District Court" if _cm else R.cfg.get("court", "District Court")
@@ -646,7 +669,8 @@ def stage_scan(R):
         n0 = len(R.segs)
         R.segs = [s for s in R.segs if s["start"] < R.picture_end - 1]
         ui(f"  transcript cut at the end of the picture ({fmt_tc(R.picture_end)}): {n0 - len(R.segs)} segment(s) without footage left out")
-    R.rep = scan.report(R.segs, R.stream_len)
+    from ucf import judges as _JG
+    R.rep = scan.report(R.segs, R.stream_len, extra=_JG.scan_markers(R.cfg))
     R.scan_text = scan.report_text(R.rep)
     (R.work / "scan.txt").write_text(R.scan_text, encoding="utf-8")
     ui(f"scan: {len(R.rep['clusters'])} candidate case starts, {len(R.rep['dead_air'])} dead-air stretches")

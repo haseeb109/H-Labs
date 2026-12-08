@@ -155,6 +155,8 @@ def build_prompt(plan_inputs, scan_text, lines, carried, cfg=None):
     ov = OVERRIDES.format(rmin=int(cfg.get("runtime_min", 1200) // 60), rmax=int(cfg.get("runtime_max", 1800) // 60),
                           hmin=int(cfg.get("hook_min", 10)), hmax=int(cfg.get("hook_max", 15)),
                           channel=plan_inputs["channel_name"])
+    from . import judges as _J
+    ov += _J.prompt_rule(cfg)                             # this court's own call-out (LOCKED per judge)
     if cfg.get("_prompt_extra"):
         ov += style_path(cfg, cfg["_prompt_extra"]).read_text(encoding="utf-8")
     fill = {"{{SOURCE_FILE}}": plan_inputs["source_file"], "{{STREAM_LENGTH}}": plan_inputs["stream_length"],

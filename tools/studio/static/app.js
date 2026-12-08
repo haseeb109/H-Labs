@@ -1,7 +1,7 @@
 /* H Labs Studio front end - plain JS, no build step. Talks to tools/studio/server.py (same origin). */
 "use strict";
-const S = { view: "queue", snap: null, styles: [], lib: null, sel: null, logFor: null, logText: [],
-  nr: { text: "", probes: {}, style: "", mode: "all", minCase: "8", voice: true, watermark: true, cleanup: true } };
+const S = { view: "queue", snap: null, styles: [], judges: [], lib: null, sel: null, logFor: null, logText: [],
+  nr: { text: "", probes: {}, style: "", judge: "auto", mode: "all", minCase: "8", voice: true, watermark: true, cleanup: true } };
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const ICON = {
@@ -121,7 +121,7 @@ function jobRow(j) {
   }
   return `<tr class="${j.status === "failed" || j.status === "partial" ? "failed" : ""}">
     <td><div class="rowtitle">${esc(j.title || shortUrl(j.url))}</div>${sub}</td>
-    <td>${j.mode === "download" || j.mode === "index" ? "—" : esc(styleName(j.style))}</td><td>${esc(MODES[j.mode] || j.mode)}</td><td>${statusChip(j)}${tk ? `<div class="took">⏱ ${tk}</div>` : ""}</td>
+    <td>${j.mode === "download" || j.mode === "index" ? "—" : esc(styleName(j.style))}${(j.options || {}).judge && j.options.judge !== "auto" ? `<div class="rowsub">${esc((S.judges.find((x) => x.id === j.options.judge) || { name: j.options.judge }).name)}</div>` : ""}</td><td>${esc(MODES[j.mode] || j.mode)}</td><td>${statusChip(j)}${tk ? `<div class="took">⏱ ${tk}</div>` : ""}</td>
     <td><span class="actions">${act}</span></td></tr>`;
 }
 function renderQueue() {
@@ -200,7 +200,7 @@ async function copyLog(id, events) {
   let lines = [];
   try { lines = (await api(`/api/log?id=${id}${events ? "&events=1" : ""}`)).log || []; } catch (e) { lines = ["(could not read the log: " + e + ")"]; }
   const head = [`H Labs Studio log - ${j.title || j.url || id}`, `URL: ${j.url || "-"}`,
-    `Style: ${j.style || "-"} | Mode: ${j.mode || "-"} | Status: ${j.status || "-"}${j.stream_len ? " | Stream: " + hms(j.stream_len) : ""}`,
+    `Style: ${j.style || "-"} | Judge: ${(j.options || {}).judge || "auto"} | Mode: ${j.mode || "-"} | Status: ${j.status || "-"}${j.stream_len ? " | Stream: " + hms(j.stream_len) : ""}`,
     j.error ? `Error: ${j.error}` : "", `Version: ${(S.ver && S.ver.version) || "-"} | Copied: ${new Date().toLocaleString()}`, "-".repeat(60)].filter(Boolean);
   await copy(head.concat(lines.length ? lines : ["(no log lines kept for this stream)"]).join("\n"));
 }
@@ -270,6 +270,12 @@ function renderNew() {
         <div class="templates">${S.styles.map((s) => { const pv = PREVIEW[s.id] || ["#2A2E36", ""];
           return `<button type="button" class="tpl" aria-pressed="${nr.style === s.id}" onclick="pickStyle('${esc(s.id)}')"><div class="pv" style="background:${pv[0]}">${pv[1]}</div>
             <div class="nm"><b>${esc(s.name)}</b><span>${nr.style === s.id ? "Selected" : esc(s.id)}</span></div></button>`; }).join("")}</div>
+        ${S.judges.length ? `<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px"><span style="font-weight:500">Judge</span>
+          <select aria-label="Judge" onchange="S.nr.judge=this.value;renderNew()" style="height:36px;border:1px solid var(--line);border-radius:7px;padding:0 10px;min-width:260px">
+            ${S.judges.map((j) => `<option value="${esc(j.id)}" ${nr.judge === j.id ? "selected" : ""}>${esc(j.name)}</option>`).join("")}</select></div>
+        <span class="muted small">${(() => { const j = S.judges.find((x) => x.id === nr.judge) || {};
+          return j.example ? "A case starts where this judge calls it (locked): " + esc(j.example)
+            : "The judge is found in each stream's title; for a judge who is not in the list any usual call-out counts."; })()}</span>` : ""}
       </section>
       <section class="card">
         <div class="step"><b>STEP 3</b><h2>Output</h2></div>
@@ -303,6 +309,7 @@ function renderNew() {
       <h2>Run summary</h2>
       <div class="kv"><span>Streams</span><span style="font-weight:500">${use.length} to add${urls.length - use.length ? ` · ${urls.length - use.length} skipped` : ""}</span></div>
       <div class="kv"><span>Template</span><span style="font-weight:500">${esc(styleName(nr.style))}</span></div>
+      <div class="kv"><span>Judge</span><span style="font-weight:500">${esc((S.judges.find((x) => x.id === nr.judge) || { name: "Auto" }).name)}</span></div>
       <div class="kv"><span>Output</span><span style="font-weight:500">${esc(MODES[nr.mode])}${nr.mode === "all" || nr.mode === "clips" ? " · " + nr.minCase + ":00+" : ""}</span></div>
       <div style="height:1px;background:var(--line2)"></div>
       <span class="small muted" style="font-weight:600">ESTIMATE ON THIS PC${known ? "" : " (check the links for one)"}</span>
@@ -364,7 +371,7 @@ async function addJobs() {
     S.nr.text = ""; S.nr.probes = {}; S.nr.dossier = false;
     location.hash = "#queue"; await refresh(); return;
   }
-  const r = await api("/api/jobs", { urls, style: nr.style, mode: nr.mode, options: { voice: nr.voice, watermark: nr.watermark, cleanup: nr.cleanup, min_case: nr.minCase,
+  const r = await api("/api/jobs", { urls, style: nr.style, mode: nr.mode, options: { voice: nr.voice, watermark: nr.watermark, cleanup: nr.cleanup, min_case: nr.minCase, judge: nr.judge,
     broll_folder: (nr.folders || {}).broll || "", music_folder: (nr.folders || {}).music || "" } });
   toast(`${(r.added || []).length} stream(s) added to the queue`);
   S.nr.text = ""; S.nr.probes = {};
@@ -717,6 +724,7 @@ async function closeUpdateResult() { $("updlayer") && $("updlayer").remove(); aw
 
 (async function start() {
   S.styles = await api("/api/styles").catch(() => []);
+  S.judges = await api("/api/judges").catch(() => []);
   const v = await loadVersion();
   if (v && v.last_update && !v.last_update.seen) showUpdateResult(v.last_update);
   api("/api/update-check", {}).then((c) => { if (S.ver) { S.ver.check = c; renderSide(); } }).catch(() => {});
