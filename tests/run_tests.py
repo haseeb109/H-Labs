@@ -1027,10 +1027,11 @@ def t24_download_fallback():
         return subprocess.CompletedProcess(cmd, 0 if ok else 1, stdout="", stderr="")
     download._HELP.clear()
     subprocess.run = fake
+    real_online, download.online = download.online, (lambda *a, **k: True)     # a failed try here is YouTube, not the internet
     try:
         out = download.fetch_video("https://youtu.be/x", "x", tmp, {"max_height": 1080, "yt_dlp_extra_args": ["--extractor-args", "youtube:player_client=tv,android"]})
     finally:
-        subprocess.run = real
+        subprocess.run, download.online = real, real_online
         shutil.rmtree(tmp, ignore_errors=True)
     assert len(seen) == 3, seen
     assert "player_client=tv,android" in seen[0] and "player_client=tv,android" not in seen[1], "2nd try must not reuse the configured clients"
@@ -1519,13 +1520,14 @@ def t41_min_720p():
             return real(cmd, *a, **k)
         D._HELP.clear()
         subprocess.run = fake
+        real_online, D.online = D.online, (lambda *a, **k: True)
         try:
             D.fetch_video("https://youtu.be/x", "x", work, cfg, {"best_height": 720, "best_kbps": 1600})
             raise AssertionError("a 360p-only download must be refused")
         except RuntimeError as e:
             assert "720p" in str(e) and not (work / "source.mp4").exists(), (str(e), list(work.iterdir()))
         finally:
-            subprocess.run = real
+            subprocess.run, D.online = real, real_online
         # info(): the first client lists only 360p, the second 720p -> 720p is what counts
         lists = [{"id": "x", "formats": [{"vcodec": "avc1", "height": 360, "tbr": 300}]},
                  {"id": "x", "formats": [{"vcodec": "vp9", "height": 720, "tbr": 1600}, {"vcodec": "avc1", "height": 360, "tbr": 300}]}]
@@ -3045,6 +3047,111 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t74_four_logs_2026_12_08():
+    """The 4 failed runs of 2026-12-08: internet drop during download (9z80cTLOxHY), a broken 0:14-of-3:32 copy (h45EbiMwcCI),
+    captions stopping at 1:44 of 4:05 (A6JHZw-Pqbk), a court that never says 'calling' + OUT past the stream end + the run
+    ending on the LAST broken reply instead of the best plan (epg3Y1F6BWQ)."""
+    import time as _t
+    from ucf import download as D, transcript as T, mode_all as M, validate as VAL, brain as B
+    tmp = Path(tempfile.mkdtemp())
+    real_run, real_sleep, real_online, real_pe = subprocess.run, _t.sleep, D.online, D.picture_end
+    real_desc, real_worse = D.describe, D.worse_than_available
+    try:
+        _t.sleep = lambda s: None
+        D.describe, D.worse_than_available = (lambda p: ("source: test", True)), (lambda *a, **k: "")
+        # 1) internet drops: wait for it, then the SAME way again (no try spent)
+        work, seen, net = tmp / "n", [], iter([False, False, True, True, True])
+        work.mkdir()
+        D.online = lambda *a, **k: next(net)
+
+        def fake(cmd, *a, **k):
+            if "--help" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            seen.append(" ".join(map(str, cmd)))
+            if len(seen) == 2:
+                (work / "source.mp4").write_bytes(b"0" * 11_000_000)
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+        D._HELP.clear()
+        subprocess.run = fake
+        out = D.fetch_video("https://youtu.be/x", "x", work, {"max_height": 1080, "yt_dlp_extra_args": ["--cfgclient"]}, {})
+        assert out.exists() and len(seen) == 2 and "--cfgclient" in seen[1], seen
+        # still offline after the wait -> a clear "no internet" error, not "only 360p"
+        D.online = lambda *a, **k: False
+        work2 = tmp / "n2"
+        work2.mkdir()
+        subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+        try:
+            D.fetch_video("https://youtu.be/x", "x", work2, {"net_wait_minutes": 0}, {})
+            raise AssertionError("must stop")
+        except RuntimeError as e:
+            assert "no internet" in str(e) and "360p" not in str(e), str(e)
+        # 2) a broken copy (picture ends at 0:14 of 3:32) is kept aside and the next way is tried
+        D.online = lambda *a, **k: True
+        work3, n = tmp / "b", [0]
+        work3.mkdir()
+
+        def fake3(cmd, *a, **k):
+            if "--help" in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+            n[0] += 1
+            (work3 / "source.mp4").write_bytes(str(n[0]).encode() * 11_000_000)
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        D.picture_end = lambda p: 863.0 if Path(p).read_bytes()[:1] == b"1" else 12750.0
+        subprocess.run = fake3
+        out = D.fetch_video("https://youtu.be/x", "x", work3, {}, {"duration": 12759})
+        assert n[0] == 2 and out.read_bytes()[:1] == b"2" and not (work3 / "source_short.mp4").exists(), n
+        src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+        assert "source_broken.mp4" in src and "fill_tail" in src
+    finally:
+        subprocess.run, _t.sleep, D.online, D.picture_end = real_run, real_sleep, real_online, real_pe
+        D.describe, D.worse_than_available = real_desc, real_worse
+    try:
+        # 3) captions stop long before the stream ends: the sound after them is checked / transcribed
+        real_gap, T.TAIL_GAP = T.TAIL_GAP, 5
+        tone, quiet = tmp / "tone.m4a", tmp / "quiet.m4a"
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=440:d=20", str(tone)], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", "20", str(quiet)], check=True)
+        segs = [{"start": 0.0, "end": 5.0, "text": "calling the case"}]
+        got, note = T.fill_tail(segs, tone, 20, whisper=lambda w, m, threads=None, ui=None: [{"start": 6.0, "end": 8.0, "text": "later"}])
+        assert len(got) == 2 and got[1]["start"] == 6.0 and "added" in note, (got, note)
+        got, note = T.fill_tail(segs, quiet, 20, whisper=lambda *a, **k: 1 / 0)
+        assert got == segs and "silent" in note, note
+        assert T.fill_tail(segs, tone, 8)[1] == ""                        # ends close to the stream end: nothing to do
+    finally:
+        T.TAIL_GAP = real_gap
+    # 4) after an EMPTY reply the next round gets the full max_tokens (the 8000 cap cut the real inventory off)
+    real_sas, real_val = B.stream_and_save, M.VAL.validate
+    caps, replies = [], iter(['{"cases": [], "gaps": []}', '{"cases": [{"id": 1, "name": "A", "in": "0:01:00", "out": "0:20:00", "status": "used"}], "gaps": []}'])
+    try:
+        B.stream_and_save = lambda msgs, cfg, *a, **k: caps.append(cfg["max_tokens"]) or next(replies)
+        M.VAL.validate = lambda *a, **k: ([], [])
+        plan, errs = M._pass_a_once({"brain": "hive", "max_tokens": 64000, "max_repair_rounds": 2}, "p", 4000, [], lambda *a: None, None, soft=True)
+        assert not errs and len(plan["cases"]) == 1 and caps == [64000, 64000], (caps, errs)
+        # 5) OUT past the end of the stream -> clamped by the script
+        M.VAL.validate = lambda p, *a, **k: ([f"case {c['id']} (x): range outside" for c in p["cases"] if parse_tc(c["out"]) > 5941], [])
+        plan, errs = M._autofix({"cases": [{"id": 4, "name": "L", "in": "1:14:04", "out": "1:39:14", "status": "used"}]},
+                                ["case 4 (x): range outside"], 5936, [], {}, lambda *a: None)
+        assert not errs and plan["cases"][0]["out"] == "1:38:56", plan
+    finally:
+        B.stream_and_save, M.VAL.validate = real_sas, real_val
+    # 6) the best attempt wins over a last broken reply
+    real_once = M._pass_a_once
+    res = iter([({"cases": [{"id": 1}]}, ["coverage: 0:10:00-0:20:00 is not covered"]), (None, ["Pass A: not valid JSON (x)"])])
+    try:
+        M._pass_a_once = lambda *a, **k: next(res)
+        plan, errs = M._pass_a_loop({"brain": "hive", "brain_attempts": 2}, "p", 4000, [], lambda *a: None, None)
+        assert plan == {"cases": [{"id": 1}]} and "coverage" in errs[0], (plan, errs)
+    finally:
+        M._pass_a_once = real_once
+    # 7) a court that never says "calling CR####": a missing call-out at IN is a warning, not a blocking error
+    assert VAL._IN_CALL.search("State of Ohio versus Ronald Seyckow") and VAL._IN_CALL.search("we're on the record in case number 24")
+    assert not VAL.calls_cases([{"text": "good morning"}, {"text": "calling CR2469"}], 4)
+    assert VAL.calls_cases([{"text": "calling CR2469"}, {"text": "now calling CR2470"}, {"text": "calling 2471"}], 4)
+    shutil.rmtree(tmp, ignore_errors=True)
+    return "no-internet wait + clear error, broken copy re-downloaded, caption tail transcribed, full round after empty, OUT clamped, best plan kept, C-04 for non-calling courts"
+
+
 def t73_subscribe_kinds_per_look():
     """2026-12-06 HZWINDFWMN0: the Overruled 'comment below' pill (2026-12-02) was scheduled in every look built on the OV
     renderer; Justice Served / Court Beacon have no such graphic -> every video failed with KeyError 'comment'. Each look may
@@ -3410,6 +3517,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)
     check(72, "A-Z audit fixes", t72_audit_fixes)
     check(71, "empty case list from the brain is asked again", t71_empty_inventory_asked_again)

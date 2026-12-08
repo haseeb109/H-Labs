@@ -432,3 +432,47 @@ def shift(segs, a, b):
             continue
         out.append(dict(s, start=max(0.0, s["start"] - a), end=min(b, s["end"]) - a))
     return out
+
+
+TAIL_GAP = 15 * 60     # a transcript that stops this long before the end of the stream is checked for speech after it
+
+
+def fill_tail(segs, media, stream_len, model="base.en", threads=None, ui=print, whisper=None):
+    """2026-12-08 (A6JHZw-Pqbk): YouTube's captions of a 4:05 stream stopped at 1:44:51 - the last 2 h 20 m (and every case in
+    them) were never planned. When the transcript ends > 15 min before the stream does, the sound after it is cut out: silent
+    -> nothing to add; speech -> whisper writes that part and it is appended. -> (segs, note); note is '' when nothing was
+    checked. Never raises (a failed check keeps the transcript as it was)."""
+    import os
+    import subprocess
+    import tempfile
+    if not segs or not stream_len or not media or not os.path.exists(str(media)):
+        return segs, ""
+    end = max(float(s["end"]) for s in segs)
+    if stream_len - end < TAIL_GAP:
+        return segs, ""
+    from .timeutil import fmt_tc
+    a = max(0.0, end - 5)
+    with tempfile.TemporaryDirectory(prefix="tail_audio_") as d:
+        wav = os.path.join(d, "tail.wav")
+        try:
+            r = subprocess.run(["ffmpeg", "-hide_banner", "-nostdin", "-v", "error", "-y", "-ss", f"{a:.2f}", "-i", str(media),
+                                "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", wav],
+                               capture_output=True, text=True, timeout=3600, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError) as e:
+            return segs, f"the sound after {fmt_tc(end)} could not be read ({e})"
+        if r.returncode != 0 or not os.path.exists(wav):
+            return segs, f"the sound after {fmt_tc(end)} could not be read"
+        pk = peak_db(wav)
+        if pk is not None and pk <= -50:
+            return segs, f"the transcript ends at {fmt_tc(end)}; the rest of the stream is silent"
+        ui(f"the transcript ends at {fmt_tc(end)} but the stream runs to {fmt_tc(stream_len)} -> whisper writes the rest "
+           f"({fmt_tc(stream_len - a)} of sound)...")
+        try:
+            more = (whisper or whisper_safe)(wav, model, threads=threads, ui=ui)
+        except RuntimeError as e:
+            return segs, f"the part after {fmt_tc(end)} could not be transcribed ({str(e).splitlines()[0][:150]})"
+    add = [dict(s, start=float(s["start"]) + a, end=float(s["end"]) + a) for s in more or []]
+    add = [s for s in add if s["start"] >= end - 0.5]
+    if not add:
+        return segs, f"the transcript ends at {fmt_tc(end)}; whisper heard no speech after it"
+    return segs + add, f"{len(add)} segment(s) added after {fmt_tc(end)} (whisper)"

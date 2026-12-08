@@ -38,6 +38,21 @@ _NOT_CALL = re.compile(r"\b(true|not true|finding|finds|found|violat\w*|paragrap
                        r"sentenc\w*|probation|condition)\b", re.I)
 
 
+# a case START in courts that do not say "calling CR####" (2026-12-08, Judge Culotta: "State of Ohio versus ...", "case number
+# ...", "we're on the record in ..."): any of these within 30 s of IN counts as the call-out
+_IN_CALL = re.compile(r"\bcalling\b|\bCR\s?\d{3,}|\bcause (no|number)|\bcase (no\b|number)|\bdocket (no\b|number)|"
+                      r"\b(versus|vs)\b|\bin the matter of\b|\bon the record\b|\b(next|first|last) (case|matter|one)\b|"
+                      r"\b(state|people|city|commonwealth|county|village|township) of \w+ (v|vs|versus)\b|\bcall (the )?(case|matter)\b", re.I)
+_STRICT_CALL = re.compile(r"\bcalling\b|\bCR\s?\d{3,}|\bcause (no|number)", re.I)
+
+
+def calls_cases(segs, n_used=0):
+    """True when this court announces its cases the way the C-04 IN rule expects ("calling CR2469", "cause number ...").
+    A court that never says it (1 call-out in a 1:38 Ohio stream) cannot satisfy the rule - it becomes a warning there."""
+    hits = sum(1 for x in segs or [] if _STRICT_CALL.search(x.get("text") or ""))
+    return hits >= max(2, n_used // 2)
+
+
 def is_callout(text):
     """True when a transcript line calls / announces a (new) case, not when it only mentions a cause number."""
     t = text or ""
@@ -363,6 +378,7 @@ def _validate(plan, stream_len, segs=None, cfg=None):
 
     # ---------- cases ----------
     spans = []
+    _calls = None                    # does this court say "calling CR####"? (worked out once, only when an IN needs it)
     for c in cases:
         cid = c.get("id")
         w = f"case {cid} ({c.get('name')})"
@@ -380,9 +396,12 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         # LOCKED: a case starts where the judge CALLS it ("calling CR2469 ...") unless it is a jury-trial resume
         if segs is not None and c.get("status") == "used" and not c.get("resume"):
             near = " ".join(x["text"] for x in segs if a - 3 <= x["start"] <= a + 30)
-            if not re.search(r"\bcalling\b|\bCR\s?\d{3,}|\bcause (no|number)", near, re.I):
-                E.append(f"{w}: IN {c['in']} is not where the judge calls the case (no 'calling CR####' within 30 s) - "
-                         "start at the call-out, or set \"resume\": true for a jury-trial continuation")
+            if not _IN_CALL.search(near):
+                if _calls is None:
+                    _calls = calls_cases(segs, sum(1 for x in cases if x.get("status") == "used"))
+                (E if _calls else W).append(
+                    f"{w}: IN {c['in']} is not where the judge calls the case (no 'calling CR####' within 30 s) - "
+                    "start at the call-out, or set \"resume\": true for a jury-trial continuation")
         if c.get("status") not in ("used", "carried", "rejected", "skipped"):
             E.append(f"{w}: status must be used|carried|rejected|skipped")
         if c.get("status") == "skipped" and mode != "all":

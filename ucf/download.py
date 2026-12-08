@@ -75,6 +75,10 @@ def info(url, cfg):
             d, best_h, best_vbr = dd, h, vbr
         if best_h >= int(cfg.get("min_height", 720)):
             break
+    if d is None and not online():
+        if not wait_online(cfg, "reading the stream info"):
+            raise RuntimeError(NO_NET.format(mins=float(cfg.get("net_wait_minutes", 15))))
+        return info(url, cfg)
     if d is None:
         raise RuntimeError("yt-dlp could not read the URL:\n" + last_err[-1500:] + _hint(last_err) + ytdlp_note())
     return {"id": d["id"], "title": d.get("title", ""), "duration": float(d.get("duration") or 0),
@@ -206,6 +210,42 @@ def describe(path):
         return f"source: could not read ({e})", False
 
 
+def online(hosts=("www.youtube.com", "www.google.com"), timeout=6):
+    """True when this PC can reach the internet (a name lookup + a TCP connect to one of `hosts`)."""
+    import socket
+    for h in hosts:
+        try:
+            with socket.create_connection((h, 443), timeout=timeout):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def wait_online(cfg, why="", check=None):
+    """2026-12-08 (9z80cTLOxHY): the PC's internet dropped at 30 % of a download; the 3 fallback tries ran in the same minute
+    while it was still down and the run ended "YouTube may be offering only 360p" - the wrong cause. Now: no internet -> wait for
+    it (config net_wait_minutes, default 15) instead of spending a try. -> True when online (again), False after the wait."""
+    import time
+    check = check or online
+    if check():
+        return True
+    mins = float(cfg.get("net_wait_minutes", 15))
+    print(f"\n  NO INTERNET on this PC{(' (' + why + ')') if why else ''} - waiting up to {mins:.0f} min for it to come back "
+          "(the part already downloaded is kept)...", flush=True)
+    end = time.time() + mins * 60
+    while time.time() < end:
+        time.sleep(10)
+        if check():
+            print("  internet is back - going on", flush=True)
+            return True
+    return False
+
+
+NO_NET = ("no internet on this PC (the YouTube servers could not be reached for {mins:.0f} min). Check the internet / Wi-Fi / "
+          "VPN and run again - the part already downloaded is kept, the next run goes on from there.")
+
+
 def fetch_video(url, vid, workdir, cfg, meta=None):
     """Download the stream. With `meta` (from info()), a download that comes out below the best YouTube offers (some fallback
     clients only get 360p) is kept aside while the next strategy tries for the real quality; the best file wins."""
@@ -218,13 +258,37 @@ def fetch_video(url, vid, workdir, cfg, meta=None):
     fmt = video_format(cfg)
     sort = cfg.get("download_sort") or ""        # "res,br": highest resolution, then highest bitrate (any codec)
     tries = _strategies(cfg)
-    for k, (name, extra) in enumerate(tries, 1):
+    short = workdir / "source_short.mp4"
+    dur = float((meta or {}).get("duration") or 0)
+    k, net_waits = 0, 0
+    while k < len(tries):
+        name, extra = tries[k]
+        k += 1
         if k > 1:
             print(f"\n  download failed - trying again with {name} ({k}/{len(tries)})...", flush=True)
         r = subprocess.run(_cmd(cfg, extra) + (["-S", sort] if sort else []) + ["-f", fmt] + SPEED + ["--merge-output-format", "mp4", "--no-playlist",
                                         "-o", str(workdir / "source.%(ext)s"), "--newline", url])
+        if r.returncode != 0 and not online():
+            # the internet dropped, not YouTube: wait for it and run the SAME way again (yt-dlp goes on from the .part file)
+            if net_waits >= 3 or not wait_online(cfg, "the download stopped"):
+                raise RuntimeError(NO_NET.format(mins=float(cfg.get("net_wait_minutes", 15))))
+            net_waits += 1
+            k -= 1
+            continue
         if r.returncode == 0 and out.exists():
             print("  " + describe(out)[0], flush=True)
+            pe = picture_end(out) if dur else None
+            if pe is not None and dur - pe > max(300, 0.1 * dur):
+                # 2026-12-08 (h45EbiMwcCI): a 3:32 stream came down with only 0:14 of picture - the run then planned 14 minutes.
+                # A broken copy is kept aside (the longest one wins) while the next way is tried for the whole stream.
+                from .timeutil import fmt_tc
+                print(f"  this copy is BROKEN: its picture ends at {fmt_tc(pe)} of {fmt_tc(dur)} - keeping it aside"
+                      + (" and trying the next way for the whole stream" if k < len(tries) else ""), flush=True)
+                if not short.exists() or (picture_end(short) or 0) < pe:
+                    os.replace(out, short)
+                else:
+                    out.unlink()
+                continue
             why = worse_than_available(out, meta or {}, int(cfg.get("min_height", 720)))
             if why:                                        # also on the LAST try: the end of this function decides (never < min)
                 print(f"  this download is {why} - keeping it aside" + (" and trying the next way for the full quality"
@@ -236,7 +300,13 @@ def fetch_video(url, vid, workdir, cfg, meta=None):
                 continue
             if low.exists():
                 low.unlink()
+            short.unlink(missing_ok=True)
             return out
+    if short.exists() and not low.exists():        # only broken copies came: use the longest (run_stream warns + plans that part)
+        os.replace(short, out)
+        print("  (no whole copy could be downloaded - using the longest one; run again later for the rest)", flush=True)
+        return out
+    short.unlink(missing_ok=True)
     lo = int(cfg.get("min_height", 720))
     if low.exists():                               # nothing better came
         if probe_video(low)[0] >= lo - 10:         # above the minimum, only a lower bitrate: use the best copy we got
@@ -248,6 +318,8 @@ def fetch_video(url, vid, workdir, cfg, meta=None):
     if best and best < lo:
         raise RuntimeError(f"YouTube offers this stream at {best}p at most - below the {lo}p minimum, so it is not used. "
                            f"(To use it anyway on this PC: config.local.json -> {{\"min_height\": {best}}})")
+    if not online():
+        raise RuntimeError(NO_NET.format(mins=float(cfg.get("net_wait_minutes", 15))))
     raise RuntimeError(f"no {lo}p+ download of this stream after {len(tries)} tries (YouTube may be offering only 360p right now). "
                        "Update yt-dlp (H Labs.bat -> option 8) and run again; if it keeps failing send the first ERROR line." + _hint("")
                        + ytdlp_note())

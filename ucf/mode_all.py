@@ -187,19 +187,22 @@ def _pass_a_once(cfg_a, prompt_a, stream_len, segs, ui, work, tag="", soft=False
     from . import brain as B
     msgs_a = [{"role": "user", "content": prompt_a}]
     plan, errs, last_txt, last_out = None, [], "", 0
+    full = False      # the next round writes the WHOLE inventory (after an empty / broken reply): no repair-round cap
     for rnd in range(int(cfg_a["max_repair_rounds"]) + 1):
         ui(f"  PASS A (inventory) {cfg_a.get('brain')} round {rnd + 1}...")
         cfg_a["_usage_label"] = f"pass A {tag}r{rnd + 1}"
         n_usage = len(B.USAGE)
         try:
-            txt = B.stream_and_save(msgs_a, _repair_cfg(cfg_a, last_txt, rnd, last_out),
+            # 2026-12-08 (A6JHZw-Pqbk): after an EMPTY first reply (690 tokens) the cap (1.3x the previous reply, min 8000)
+            # cut the real inventory off at 8000 tokens and a whole fresh attempt was spent
+            txt = B.stream_and_save(msgs_a, cfg_a if full else _repair_cfg(cfg_a, last_txt, rnd, last_out),
                                     Path(work) / f"brain_reply_A_{tag}{rnd + 1}.txt" if work else None,
                                     on_text=lambda n: n % 400 == 0 and ui(f"    ...{n} chunks"))
         except (B.BrainStop, RuntimeError) as e:
             if not soft and not tag and not _fallback_for(cfg_a, cfg_a.get("brain")):
                 raise                                   # no fallback configured: stop the run (old behaviour)
             return None, [f"{cfg_a.get('brain')}: {e}"]
-        last_txt = txt
+        last_txt, full = txt, False
         last_out = B.USAGE[-1].get("output", 0) if len(B.USAGE) > n_usage else 0
         try:
             plan = B.extract_json(txt)
@@ -210,6 +213,7 @@ def _pass_a_once(cfg_a, prompt_a, stream_len, segs, ui, work, tag="", soft=False
             # only the LAST reply goes back (not every earlier round): on a 3-hour docket the growing conversation ran
             # past the model's context and the repair was cut off (BTI5Ydgo7-E, 2026-11-03)
             msgs_a = [msgs_a[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            full = True
             continue
         if _empty_inventory(plan, stream_len, cfg_a):
             # 2026-12-05 (ZWZ10lo41_Y): Hive answered a 1:10 docket with NO cases (56 tokens); the hole filler then marked the
@@ -218,6 +222,7 @@ def _pass_a_once(cfg_a, prompt_a, stream_len, segs, ui, work, tag="", soft=False
                     "transcript and list EVERY defendant who is called up (in/out/name/phases), then the gaps - same schema."]
             ui(f"  {cfg_a.get('brain')} sent an EMPTY case list for a {fmt_tc(stream_len)} stream -> asking again")
             msgs_a = [msgs_a[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            full = True
             continue
         errs, _w = VAL.validate(plan, stream_len, segs, cfg_a)
         if errs:
@@ -254,6 +259,15 @@ def _autofix(plan, errs, stream_len, segs, cfg_a, ui):
     p = copy.deepcopy(plan)
     notes = []
     cs = []
+    for c in p.get("cases", []):
+        try:
+            a0, b0 = parse_tc(c["in"]), parse_tc(c["out"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if stream_len and b0 > stream_len + 5 and a0 < stream_len - 60:
+            # 2026-12-08 (epg3Y1F6BWQ): the last case ran to 1:39:14 of a 1:38:56 stream - the case simply ends with the stream
+            c["out"] = fmt_tc(stream_len)
+            notes.append(f"{c.get('name')}: OUT {fmt_tc(b0, False)} -> {fmt_tc(stream_len, False)} (the end of the stream)")
     for c in p.get("cases", []):
         try:
             cs.append((parse_tc(c["in"]), parse_tc(c["out"]), c))
@@ -323,6 +337,9 @@ def _pass_a_loop(cfg_a, prompt_a, stream_len, segs, ui, work, tag=""):
         saved = _salvage_cases(best[0], best[1], stream_len, segs, cfg_a, ui)
         if saved is not None:
             return saved, []
+        # 2026-12-08 (epg3Y1F6BWQ): the run ended on "Pass A: not valid JSON" - the LAST reply - while an earlier attempt had a
+        # whole plan with 2 fixable errors. The best attempt (and its real errors) is what the next step / the log gets.
+        return best
     return plan, errs
 
 

@@ -533,6 +533,14 @@ def stage_download(R):
     R.picture_end = None
     if R.video_path.exists() and R.stream_len:
         pe = download.picture_end(R.video_path)
+        if pe is not None and pe < R.stream_len - 5 and pe < 0.25 * R.stream_len and R.stream_len - pe > 1800 and not R.a.video_file:
+            # 2026-12-08 (h45EbiMwcCI): only 0:14 of a 3:32 stream had picture; the run planned those 14 minutes and ended
+            # "no case of 8:00+" - a wrong answer about the stream. A copy this broken is not used: a clear STOP instead.
+            bad = R.work / "source_broken.mp4"
+            os.replace(R.video_path, bad)
+            sys.exit(f"STOP: YouTube gave a BROKEN copy of this stream - its picture ends at {fmt_tc(pe)} of {fmt_tc(R.stream_len)} "
+                     f"(every download way was tried). Nothing was planned. Run it again later (YouTube usually fixes the copy "
+                     f"within hours); the broken file was moved to work\\{R.sid}\\source_broken.mp4.")
         if pe is not None and pe < R.stream_len - 5:
             # the copy's picture stops before its sound: plan only the part that has footage (no footage-less videos)
             ui(f"WARNING: this download's PICTURE ends at {fmt_tc(pe)} but the stream runs to {fmt_tc(R.stream_len)} "
@@ -605,6 +613,17 @@ def stage_transcript(R):
             else:
                 (R.work / "transcript.sparse").unlink(missing_ok=True)
         transcript.save(R.segs, tpath)
+    tail_mark = R.work / "transcript.tail_checked"
+    if (R.segs and t_src != "whisper" and not R.a.transcript_file and not getattr(R, "section", None)
+            and not tail_mark.exists() and R.video_path.exists()):
+        from ucf.load import cpu_threads
+        R.segs, note = transcript.fill_tail(R.segs, R.video_path, R.stream_len, R.cfg["whisper_model"],
+                                            threads=cpu_threads(R.cfg), ui=ui)
+        if note:
+            ui("  " + note)
+            transcript.save(R.segs, tpath)
+            if "could not" not in note:              # a failed check is tried again by the next run
+                tail_mark.write_text(note, encoding="utf-8")
     ui(f"transcript: {len(R.segs)} segments, ends {fmt_tc(R.segs[-1]['end']) if R.segs else '-'}")
     if not R.segs:
         tpath.unlink(missing_ok=True)                    # never kept: the next run makes it again
