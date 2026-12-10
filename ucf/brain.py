@@ -120,7 +120,15 @@ def examples_on(cfg):
 
 
 def _shared(name, cfg):
-    """A v10 prompt module from prompts/shared/ (ROOT-level, shared by every style pack)."""
+    """A v10 prompt module from prompts/shared/ (ROOT-level, shared by every style pack). A style pack may replace one with its
+    own file (style.json "prompt_modules": {"titles_core.md": "prompts/..."}; "" = the module is left out)."""
+    over = (cfg or {}).get("_prompt_modules") or {}
+    if name in over:
+        if not over[name]:
+            return ""
+        from .config import style_path as _sp
+        q = _sp(cfg, over[name])
+        return q.read_text(encoding="utf-8") if q.exists() else ""
     p = ROOT / "prompts" / "shared" / name
     return p.read_text(encoding="utf-8") if p.exists() else ""
 

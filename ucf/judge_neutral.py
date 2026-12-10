@@ -76,8 +76,10 @@ def _walk_doc(node, fix):
                 _walk_doc(x, fix)
 
 
-def neutralize(plan, names):
-    """Rewrite the plan's spoken / on-screen texts in place. -> number of fields changed."""
+def neutralize(plan, names, keep_setup=False):
+    """Rewrite the plan's spoken / on-screen texts in place. -> number of fields changed.
+    keep_setup: Trial Tales v11 - the setup voice (vo1 / bridges) may name the judge (owner spec Dec 9 2026); everything
+    else on screen or in the voice still says "the judge"."""
     if not names:
         return 0
     n = 0
@@ -92,9 +94,15 @@ def neutralize(plan, names):
 
     for v in plan.get("videos", []) or []:
         for a, b in VIDEO_KEYS:
+            if keep_setup and a == "vo1":
+                continue
             fix(v.get(a) or {}, b)
-        for br in v.get("bridges") or []:
+        for br in ([] if keep_setup else v.get("bridges") or []):
             fix(br, "text")
+        for x in (v.get("explainers") or []) + (v.get("callouts") or []) + (v.get("trims") or []):
+            if isinstance(x, dict):
+                fix(x, "text")
+                fix(x, "summary")
         q = v.get("quiz") or {}
         fix(q, "question")
         fix(q, "answer")

@@ -184,6 +184,7 @@ def chars_needed(plan, only=None, tt=False):
             n += tts_chars(v)
             continue
         n += len((v.get("vo_final") or {}).get("text", "")) + sum(len(b.get("text", "")) for b in v.get("bridges", []))
-        if not tt:
+        n += sum(len(x.get("text", "")) for x in v.get("explainers") or [] if isinstance(x, dict))   # Trial Tales v11
+        if not tt or "explainers" in v:                    # v11 speaks vo1 (the setup of case 1)
             n += len((v.get("vo1") or {}).get("text", ""))
     return n

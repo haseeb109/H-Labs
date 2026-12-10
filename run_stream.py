@@ -26,6 +26,7 @@ from ucf import events as EV
 from ucf import brain, cards, config, download, scan, sheets, timeline as TL, transcript, tts, validate as VAL
 from ucf.render import Renderer
 from ucf.timeutil import fmt_dur, fmt_tc, parse_tc, safe_slug
+from ucf import v11 as V11
 
 STAGES = ["info", "download", "transcript", "scan", "evidence", "plan", "render"]
 IX = {s: i for i, s in enumerate(STAGES)}
@@ -839,6 +840,39 @@ def stage_plan(R):
             ui(f"  {len(_soft)} wording rule(s) still broken after every brain round - video kept, listed in the plan report "
                "as 'check before upload'")
             errs, warns = [], warns + [f"(accepted - check before upload) {e}" for e in _soft]
+    if V11.on(R.cfg):
+        R.cfg["_v11_work"] = str(R.work)
+    if V11.on(R.cfg) and R.mode != "all" and isinstance(R.plan.get("videos"), list) and not R.plan.get("_v11_clean"):
+        # Trial Tales v11, 30 / 60 min modes: the same case cleaning as mode all (dead air, outcome + 2.5 s) and the script
+        # repairs of every video (hook selector, callout timing, chapters out of cuts) before the final check
+        env = None
+        try:
+            env = V11.audio_env(R.video_path, R.work) if R.video_path.exists() else None
+        except Exception as e:  # noqa - no loudness: cleaning from the transcript only
+            ui(f"  v11 loudness skipped: {cause(e)}")
+        V11.ENV["env"] = env
+        _cs = sorted([c for c in R.plan.get("cases", []) if isinstance(c, dict)], key=lambda c: parse_tc(c.get("in", "0:00:00")))
+        _by = {c.get("id"): c for c in _cs}
+        for i, c in enumerate(_cs):
+            if c.get("status") != "used":
+                continue
+            nxt = parse_tc(_cs[i + 1]["in"]) if i + 1 < len(_cs) else None
+            try:
+                for n in V11.clean_case(c, R.segs, env, R.cfg, next_call=nxt):
+                    ui("  " + n)
+            except Exception as e:  # noqa - the case keeps its planned range
+                ui(f"  {c.get('name')}: cleaning skipped ({cause(e)})")
+            c.setdefault("v11", {}).update(zip(("score", "breakdown"), V11.score(c)))
+        for v in R.plan["videos"]:
+            vc = [_by[i] for i in v.get("case_ids") or [] if i in _by]
+            if vc:
+                for n in V11.fix_video(v, vc, R.segs, R.cfg, env):
+                    ui(f"  video {v.get('n')}: {n}")
+        R.plan["_v11_clean"] = True
+        errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
+        _hard, _soft = VAL.bundle_soft(errs)
+        if _soft and not _hard:
+            errs, warns = [], warns + [f"(accepted - check before upload) {e}" for e in _soft]
     if not isinstance(R.plan.get("cases"), list) or not isinstance(R.plan.get("videos"), list):
         sys.exit(f"STOP: the brain's plan has no cases / videos list (it answered with something else) - press Retry; "
                  f"if it happens again send this log. Replies: work/{R.sid}/brain_reply_*.txt")
@@ -904,7 +938,9 @@ def stage_render(R):
     # owner rule 2026-11-13: voice-over + on-screen text say "the judge", never the judge's name (other judges' dockets too);
     # titles / description / tags keep the name. A safety net on top of the prompt rule.
     from ucf.judge_neutral import judge_names, neutralize
-    _jn = neutralize(R.plan, judge_names(R.plan.get("judge_name"), R.cfg.get("judge_name"), R.meta.get("title")))
+    from ucf import v11 as _V11
+    _jn = neutralize(R.plan, judge_names(R.plan.get("judge_name"), R.cfg.get("judge_name"), R.meta.get("title")),
+                     keep_setup=_V11.on(R.cfg) and bool(_V11.conf(R.cfg).get("voice_names_judge", True)))
     if _jn:
         ui(f"judge-neutral: {_jn} voice-over / on-screen text(s) now say 'the judge' instead of the name")
     if R.cfg.get("_renderer") == "doc":            # documentary styles: every video is safe to render + describe (ucf/doc_pack.py)
@@ -1079,6 +1115,24 @@ def stage_render(R):
             if chs and chs[-1][0] > res["measured_total"] - 60:
                 qc["ok"] = False
                 qc["note"] = "; ".join(filter(None, [qc.get("note"), "a chapter sits in the final 60 s"]))
+            if V11.on(R.cfg):
+                try:
+                    _vc = [by_id[i] for i in v["case_ids"]]
+                    V11.write_video_files(folder, v, _vc, (res.get("v11") or {}).get("cues") or [], R.cfg)
+                    gates = V11.qc_gates(v, _vc, R.segs, res, qc, R.cfg, R.plan.get("judge_name") or R.cfg.get("judge_name", ""),
+                                         getattr(rn, "thumb_report", None))
+                    qc["v11_gates"] = {k: [ok_, note_] for k, (ok_, note_) in gates.items()}
+                    _bad = [k for k, (ok_, _n) in gates.items() if not ok_]
+                    if _bad:
+                        qc["ok"] = False
+                        qc["note"] = "; ".join(filter(None, [qc.get("note"), "v11 QC gate FAIL: " + ", ".join(_bad)]))
+                        ui(f"  v11 QC gates FAILED: {', '.join(_bad)} - see qc_report.md (do not upload before fixing)")
+                    else:
+                        ui("  v11 QC gates: all PASS")
+                except Exception as e:  # noqa - the video is made; the gates could not be measured
+                    ui(f"  v11 QC gates skipped: {cause(e)}")
+                    qc["ok"] = False
+                    qc["note"] = "; ".join(filter(None, [qc.get("note"), "v11 QC gates not measured: " + cause(e)]))
             qc["processing_seconds"] = round(time.time() - _t_video)
             save_json(folder / "qc.json", qc)
             save_json(folder / "video_plan.json", {"video": v, "cases": [by_id[i] for i in v["case_ids"]]})
@@ -1112,6 +1166,11 @@ def stage_render(R):
         carry_txt = ["carry-forward: not used in mode all"]
         from ucf import mode_all
         mode_all.write_ranking(R.plan, outroot, R.cfg, R.sid)
+    if V11.on(R.cfg):                                # Trial Tales v11: spec ranking table + QC gates of every video
+        (outroot / "ranking.md").write_text(V11.ranking_md(R.plan, R.cfg, R.sid), encoding="utf-8")
+        _gates = [(n, f, (qc_ or {}).get("v11_gates") or {}) for n, f, _d, _ok, _v, qc_ in rows]
+        _gates = [(n, f, {k: tuple(x) for k, x in g.items()}) for n, f, g in _gates if g]
+        (outroot / "qc_report.md").write_text(V11.qc_report_md(R.sid, _gates), encoding="utf-8")
     R.rep = [f"RUN REPORT {R.sid} - {time.strftime('%Y-%m-%d %H:%M')}", ""] + \
           [f"Video {n}: {f}  {fmt_dur(d)}  QC {'OK' if ok else 'CHECK'}" for n, f, d, ok in summary] + \
           [f"Video {n}: {f}  FAILED - {why}  (rerun only this one: --only {n})" for n, f, why in failed_videos] + [""] + carry_txt

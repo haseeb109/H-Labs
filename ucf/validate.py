@@ -372,6 +372,8 @@ def _validate(plan, stream_len, segs=None, cfg=None):
     cfg = cfg or {}
     mode = cfg.get("mode")
     v10_titles = cfg.get("title_system", "v10") == "v10"
+    from . import v11 as V11
+    v11 = V11.on(cfg)                  # Trial Tales v11 style pack: its own case / video rules (ucf/v11.py)
     E, W = [], []
     cases = plan.get("cases", [])
     videos = plan.get("videos", [])
@@ -397,7 +399,11 @@ def _validate(plan, stream_len, segs=None, cfg=None):
             E.append(f"{w}: range {c['in']}-{c['out']} outside stream (0-{fmt_tc(stream_len)}) or reversed")
             continue
         c["_dur"] = b - a
-        spans.append((a, b, cid))
+        if v11 and (c.get("_parts") or c.get("_cuts")):
+            c["_dur"] = TL.case_len(c)
+            spans += [(pa, pb, cid) for pa, pb in TL.case_parts(c)]   # a joined case: its parts, not the stream between them
+        else:
+            spans.append((a, b, cid))
         # LOCKED: a case starts where the judge CALLS it ("calling CR2469 ...") unless it is a jury-trial resume
         if segs is not None and c.get("status") == "used" and not c.get("resume"):
             near = " ".join(x["text"] for x in segs if a - 3 <= x["start"] <= a + 30)
@@ -418,7 +424,7 @@ def _validate(plan, stream_len, segs=None, cfg=None):
             mc = float(cfg.get("min_case_minutes", 8.0)) * 60
             kept = c["_dur"] - sum(parse_tc(r["out"]) - parse_tc(r["in"]) for r in (list(c.get("removes") or []) + ([c["remove"]] if c.get("remove") else []))
                                    if r.get("in") and r.get("out"))
-            if c.get("status") == "used" and kept < mc:
+            if c.get("status") == "used" and kept < mc and not v11:       # v11 joins short same-category cases
                 E.append(f"{w}: C-07 mode all keeps only cases with >= {cfg.get('min_case_minutes', 8):.0f} min of hearing "
                          f"(kept {fmt_dur(kept)}) - mark it skipped")
             if c.get("status") == "skipped" and kept >= mc:
@@ -433,7 +439,10 @@ def _validate(plan, stream_len, segs=None, cfg=None):
                              f"DIFFERENT case, end this case before {fmt_tc(hit['start'], False)} and start the other case there; if it is "
                              f"THIS case called again, add \"recall_ok\": [\"{fmt_tc(hit['start'], False)}\"] to this case")
         # v10 case rules (phases, virality, interrupted) + overlays truth rules
-        if v10_titles:
+        if v11:
+            V10.check_case_v10(c, dict(cfg, mode="v11"), E, W)       # phases / segments; v11 scores instead of virality
+            V11.check_case(c, cfg, E, W, segs)
+        elif v10_titles:
             V10.check_case_v10(c, cfg, E, W)
             if c.get("status") == "used" and not cfg.get("_cases_only"):
                 V10.check_overlays(c, segs, cfg, E, W)   # overlays are a Pass B deliverable in mode all
@@ -553,8 +562,8 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         n = v.get("n")
         w = f"video {n}"
         ids = v.get("case_ids") or []
-        if not (1 <= len(ids) <= 5):
-            E.append(f"{w}: needs 1-5 cases, has {len(ids)}")
+        if not (1 <= len(ids) <= (6 if v11 else 5)):
+            E.append(f"{w}: needs 1-{6 if v11 else 5} cases, has {len(ids)}")
         bad = [i for i in ids if i not in by_id or "_dur" not in by_id[i]]
         if bad:
             E.append(f"{w}: unknown/invalid case ids {bad}")
@@ -578,7 +587,7 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         vc = [by_id[i] for i in ids]
         lead = vc[0]
         total_cases = sum(TL.case_len(c) for c in vc)
-        if mode == "all":
+        if mode == "all" and not v11:
             if len(ids) != 1:
                 E.append(f"{w}: V-01 mode all = exactly one case per video, got {len(ids)}")
             if v.get("bridges"):
@@ -587,7 +596,10 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         # --- runtime
         hk = v.get("hook") or {}
         ha, hb = _tc(hk.get("in"), w + " hook.in", E), _tc(hk.get("out"), w + " hook.out", E)
-        if ha is not None and hb is not None:
+        if v11:
+            V11.check_video(v, vc, segs, cfg, plan.get("judge_name") or cfg.get("judge_name", ""), E, W)
+            hook_len = (hb - ha) if ha is not None and hb is not None else None
+        if ha is not None and hb is not None and not v11:
             hook_len = hb - ha
             hmin, hmax = cfg.get("hook_min", 10), cfg.get("hook_max", 15)
             if not (hmin - 0.4 <= hook_len <= hmax + 0.5):
@@ -612,7 +624,7 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         intro = float(v.get("intro_seconds", 6))
         if cfg.get("_renderer") != "tt" and not (5 <= intro <= 8):
             E.append(f"{w}: channel intro must be 5-8 s, got {intro}")
-        if cfg.get("_renderer") == "tt":
+        if cfg.get("_renderer") == "tt" and not v11:
             hl = str(hk.get("headline", "")).strip()
             nhl = len(hl.split())
             if not (3 <= nhl <= 9):
@@ -630,163 +642,166 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         v["_cases_total"] = total_cases
         v["_runtime_rule"] = runtime
         rmin, rmax = cfg.get("runtime_min", 20 * 60), cfg.get("runtime_max", 40 * 60)
+        # v11 after cleaning (dead air cut): the band is a target - the brain planned it on the raw case lengths
+        _cleaned = v11 and any(c.get("_cuts") for c in vc)
         if mode == "all":
             pass                                   # V-05: no runtime band in mode all - a case is one video, never chopped
         elif len(ids) == 1:
             if runtime < rmin:
-                E.append(f"{w}: solo case is {fmt_dur(total_cases)} - runtime floor is {fmt_dur(rmin)}")
+                (W if _cleaned else E).append(f"{w}: solo case is {fmt_dur(total_cases)} - runtime floor is {fmt_dur(rmin)}")
             elif total_cases < 25 * 60:
                 W.append(f"{w}: solo case under 25:00 ({fmt_dur(total_cases)}) - only 25:00+ cases are normally solo")
             elif runtime > rmax + 5 and not cfg.get("allow_long_solo", True):
                 E.append(f"{w}: single case runtime {fmt_dur(runtime)} is over {fmt_dur(rmax)}")
         else:
             if runtime < rmin:
-                E.append(f"{w}: runtime {fmt_dur(runtime)} below the {fmt_dur(rmin)} floor - keep adding cases")
+                (W if _cleaned else E).append(f"{w}: runtime {fmt_dur(runtime)} below the {fmt_dur(rmin)} floor - keep adding cases")
             if runtime > rmax + 5:
-                E.append(f"{w}: bundle runtime {fmt_dur(runtime)} is over {fmt_dur(rmax)} - move a case to another video")
+                (W if _cleaned else E).append(f"{w}: bundle runtime {fmt_dur(runtime)} is over {fmt_dur(rmax)} - move a case to another video")
             if lead["_dur"] < 360:
                 E.append(f"{w}: lead case {lead['name']} is only {fmt_dur(lead['_dur'])}; leads must be 6:00+ (short cases are passengers)")
         if lead.get("monetisation") == "LIMITED":
             W.append(f"{w}: flagship case is MONETISATION: LIMITED - avoid making it the thumbnail-facing lead")
-        # --- voiceovers
-        texts = {}
-        doc = cfg.get("_renderer") == "doc"
-        if doc:
-            _doc_fill_vo(v, [c for i in ids for c in cases if c["id"] == i])
-        if cfg.get("_renderer") != "tt" or (v.get("vo1") or {}).get("text"):
-            texts["vo1"] = (v.get("vo1") or {}).get("text", "")
-        brs = {b.get("after_case_id"): b for b in v.get("bridges", [])}
-        for i in range(len(ids) - 1):
-            b = brs.get(ids[i])
-            if not b:
-                E.append(f"{w}: missing VO-BRIDGE after case {ids[i]}")
-            else:
-                texts[f"bridge{i + 1}"] = b.get("text", "")
-        extra = [k for k in brs if k not in ids[:-1]]
-        if extra:
-            E.append(f"{w}: bridges reference seams that do not exist: {extra}")
-        texts["final"] = (v.get("vo_final") or {}).get("text", "")
-        limits = {"vo1": (25, 35), "final": (45, 55)}
-        if doc:      # documentary: the cards/doc carry the story, VO length only needs to be sane
-            limits = {"vo1": (12, 60), "final": (25, 90), "bridge": (15, 60)}
-        if cfg.get("_renderer") == "tt":
-            limits["final"] = (45, 70)          # read as 2 sentence-aligned clips, each <= 18 s
-            limits["bridge"] = (35, 40)          # one recap clip, <= 18 s
-        others = [c for c in cases if c["id"] not in ids]
-        mine = {t for c in cases if c["id"] in ids for t in _clean_name(c.get("name")).split()}
-        for k, t in texts.items():
-            lo, hi = limits.get(k, limits["bridge"] if k.startswith("bridge") and "bridge" in limits else (35, 45))
-            nw = V.n_words(t)
-            if not t.strip():
-                E.append(f"{w}: {k} is empty")
-                continue
-            if not (lo <= nw <= hi):
-                (W if doc else E).append(f"{w}: {k} is {nw} words, must be {lo}-{hi} (real count)")
-            low = t.lower()
-            for ph in V.BANNED_VO:
-                if ph in low:
-                    E.append(f"{w}: {k} uses banned phrase '{ph}'")
-            for c in others:
-                if names_other(low, c.get("name"), mine):
-                    E.append(f"{w}: {k} names '{c['name']}' who is NOT in this video")
+        if not v11:                                    # v11: ucf/v11.check_video above owns VO / quiz / titles / thumbnail
+            # --- voiceovers
+            texts = {}
+            doc = cfg.get("_renderer") == "doc"
+            if doc:
+                _doc_fill_vo(v, [c for i in ids for c in cases if c["id"] == i])
+            if cfg.get("_renderer") != "tt" or (v.get("vo1") or {}).get("text"):
+                texts["vo1"] = (v.get("vo1") or {}).get("text", "")
+            brs = {b.get("after_case_id"): b for b in v.get("bridges", [])}
+            for i in range(len(ids) - 1):
+                b = brs.get(ids[i])
+                if not b:
+                    E.append(f"{w}: missing VO-BRIDGE after case {ids[i]}")
+                else:
+                    texts[f"bridge{i + 1}"] = b.get("text", "")
+            extra = [k for k in brs if k not in ids[:-1]]
+            if extra:
+                E.append(f"{w}: bridges reference seams that do not exist: {extra}")
+            texts["final"] = (v.get("vo_final") or {}).get("text", "")
+            limits = {"vo1": (25, 35), "final": (45, 55)}
+            if doc:      # documentary: the cards/doc carry the story, VO length only needs to be sane
+                limits = {"vo1": (12, 60), "final": (25, 90), "bridge": (15, 60)}
             if cfg.get("_renderer") == "tt":
-                for sn in V.clip_issues(t, V.CLIP_TARGET, cfg.get("wps", 2.6)):
-                    E.append(f"{w}: {k} has a sentence too long for one <=18 s AI clip: {sn[:60]!r}")
-                if k.startswith("bridge") and V.est_seconds(t, cfg.get("wps", 2.6)) > V.CLIP_TARGET + 0.7:
-                    E.append(f"{w}: {k} reads ~{V.est_seconds(t, cfg.get('wps', 2.6)):.1f}s - a recap clip must stay <= 18 s")
-            if k.startswith("bridge") and (len(V.sentences(t)) < 2):
-                E.append(f"{w}: {k} needs at least 2 sentences (close the last case, open the next)")
-        # reuse between VOs
-        keys = list(texts)
-        for i, ka in enumerate(keys):
-            for kb in keys[i + 1:]:
-                sa = {V.norm_sentence(s) for s in V.sentences(texts[ka])}
-                sb = {V.norm_sentence(s) for s in V.sentences(texts[kb])}
-                if sa & sb:
-                    E.append(f"{w}: {ka} and {kb} share an identical sentence - every VO must be NEW words")
-                elif V.ngrams(texts[ka]) & V.ngrams(texts[kb]):
-                    (W if doc else E).append(f"{w}: {ka} and {kb} share a 5-word run - reword")
-        # comment ask / subscribe ask in final
-        fl = texts["final"].lower()
-        if "comment" not in fl and "which are you" not in fl and "side" not in fl and "?" not in fl:
-            W.append(f"{w}: VO-FINAL has no visible comment ask")
-        if not re.search(r"subscribe|follow|like", fl):
-            (E if mode == "all" else W).append(f"{w}: V-03 VO-FINAL needs a like/subscribe ask"
-                                               if mode == "all" else f"{w}: VO-FINAL has no like/subscribe ask")
-        # --- quiz
-        qz = v.get("quiz") or {}
-        if not str(qz.get("question", "")).strip() or not all(str((qz.get("options") or {}).get(k, "")).strip() for k in "ABC"):
-            E.append(f"{w}: quiz needs a question and options A, B, C")
-        # --- title
-        title, bt = v.get("title", ""), v.get("backup_title", "")
-        if v10_titles:
-            case_text = ""
-            if segs is not None:
-                sa, sb = parse_tc(vc[0]["in"]), max(parse_tc(c["out"]) for c in vc)
-                case_text = " ".join(s["text"] for s in segs if parse_tc(vc[0]["in"]) - 1 <= s["start"] <= sb + 1)
-            V10.check_titles_v10(v, lead, case_text, plan.get("judge_name") or cfg.get("judge_name", "Judge Boyd"),
-                                 banks, E, W)
-        for label, t in (("title", title), ("backup_title", bt)):
+                limits["final"] = (45, 70)          # read as 2 sentence-aligned clips, each <= 18 s
+                limits["bridge"] = (35, 40)          # one recap clip, <= 18 s
+            others = [c for c in cases if c["id"] not in ids]
+            mine = {t for c in cases if c["id"] in ids for t in _clean_name(c.get("name")).split()}
+            for k, t in texts.items():
+                lo, hi = limits.get(k, limits["bridge"] if k.startswith("bridge") and "bridge" in limits else (35, 45))
+                nw = V.n_words(t)
+                if not t.strip():
+                    E.append(f"{w}: {k} is empty")
+                    continue
+                if not (lo <= nw <= hi):
+                    (W if doc else E).append(f"{w}: {k} is {nw} words, must be {lo}-{hi} (real count)")
+                low = t.lower()
+                for ph in V.BANNED_VO:
+                    if ph in low:
+                        E.append(f"{w}: {k} uses banned phrase '{ph}'")
+                for c in others:
+                    if names_other(low, c.get("name"), mine):
+                        E.append(f"{w}: {k} names '{c['name']}' who is NOT in this video")
+                if cfg.get("_renderer") == "tt":
+                    for sn in V.clip_issues(t, V.CLIP_TARGET, cfg.get("wps", 2.6)):
+                        E.append(f"{w}: {k} has a sentence too long for one <=18 s AI clip: {sn[:60]!r}")
+                    if k.startswith("bridge") and V.est_seconds(t, cfg.get("wps", 2.6)) > V.CLIP_TARGET + 0.7:
+                        E.append(f"{w}: {k} reads ~{V.est_seconds(t, cfg.get('wps', 2.6)):.1f}s - a recap clip must stay <= 18 s")
+                if k.startswith("bridge") and (len(V.sentences(t)) < 2):
+                    E.append(f"{w}: {k} needs at least 2 sentences (close the last case, open the next)")
+            # reuse between VOs
+            keys = list(texts)
+            for i, ka in enumerate(keys):
+                for kb in keys[i + 1:]:
+                    sa = {V.norm_sentence(s) for s in V.sentences(texts[ka])}
+                    sb = {V.norm_sentence(s) for s in V.sentences(texts[kb])}
+                    if sa & sb:
+                        E.append(f"{w}: {ka} and {kb} share an identical sentence - every VO must be NEW words")
+                    elif V.ngrams(texts[ka]) & V.ngrams(texts[kb]):
+                        (W if doc else E).append(f"{w}: {ka} and {kb} share a 5-word run - reword")
+            # comment ask / subscribe ask in final
+            fl = texts["final"].lower()
+            if "comment" not in fl and "which are you" not in fl and "side" not in fl and "?" not in fl:
+                W.append(f"{w}: VO-FINAL has no visible comment ask")
+            if not re.search(r"subscribe|follow|like", fl):
+                (E if mode == "all" else W).append(f"{w}: V-03 VO-FINAL needs a like/subscribe ask"
+                                                   if mode == "all" else f"{w}: VO-FINAL has no like/subscribe ask")
+            # --- quiz
+            qz = v.get("quiz") or {}
+            if not str(qz.get("question", "")).strip() or not all(str((qz.get("options") or {}).get(k, "")).strip() for k in "ABC"):
+                E.append(f"{w}: quiz needs a question and options A, B, C")
+            # --- title
+            title, bt = v.get("title", ""), v.get("backup_title", "")
             if v10_titles:
-                break                                        # v10 validates titles[] instead (group T)
-            if not t:
-                E.append(f"{w}: {label} missing")
-                continue
-            nch, nw = len(t), len(_words_clean(t.replace("—", " ")))
-            if not (65 <= nch <= 90):
-                E.append(f"{w}: {label} is {nch} characters (must be 65-90): {t!r}")
-            if not (13 <= nw <= 17):
-                E.append(f"{w}: {label} is {nw} words (must be 13-17): {t!r}")
-            if t.count(" — ") != 1 or ":" in t or "|" in t:
-                E.append(f"{w}: {label} must use exactly one ' — ' em dash and no colon/pipe: {t!r}")
-            if "*" in t or EMOJI.search(t):
-                E.append(f"{w}: {label} has asterisks or emoji")
-            first = (re.findall(r"[A-Za-z]+", t) or [""])[0].lower()
-            if first in ADJ_LABELS:
-                E.append(f"{w}: {label} opens on an adjective label ('{first}') - never")
-            setup, payoff = _title_halves(t)
-            caps = _caps_words(t)
-            if len(caps) != 1:
-                E.append(f"{w}: {label} needs exactly ONE all-caps power word, found {caps}")
-            elif caps[0] not in _caps_words(payoff):
-                E.append(f"{w}: {label}: the ALL-CAPS word must be in the payoff half (after the em dash)")
-            if any(a in t.lower() for a in APPEARANCE):
-                W.append(f"{w}: {label} may be built on appearance - check")
-            if not re.search(r"\d", t):
-                W.append(f"{w}: {label} has no number - add one if the case gives one")
-            if label == "title" and "judge boyd" in t.lower():
-                title_judge += 1
-        if title and bt and not v10_titles:
-            s1, p1 = _title_halves(title)
-            s2, p2 = _title_halves(bt)
-            norm = lambda x: re.sub(r"[^a-z0-9 ]", "", x.lower()).strip()
-            if norm(s1) == norm(s2) or norm(p1) == norm(p2):
-                E.append(f"{w}: title and backup share a half - they must differ on BOTH halves")
-            f1 = (norm(s1).split() or [""])[0]
-            f2 = (norm(s2).split() or [""])[0]
-            if f1 == f2:
-                E.append(f"{w}: backup must use a DIFFERENT setup opener (both start with '{f1}')")
-        # --- thumbnail
-        th = v.get("thumbnail") or {}
-        tx = (th.get("text") or "").strip()
-        tw = _words_clean(tx)
-        if not (2 <= len(tw) <= 5):
-            E.append(f"{w}: thumbnail text must be 2-5 words, got {len(tw)}: {tx!r}")
-        gold = (th.get("gold_word") or "").strip().strip(".,!?\"'").lower()
-        if not gold or gold not in [x.lower() for x in tw]:
-            E.append(f"{w}: gold_word must be exactly one word from the thumbnail text")
-        if th.get("placement") not in ("top", "bottom"):
-            E.append(f"{w}: thumbnail placement must be top|bottom")
-        tset = {x.lower() for x in tw} - STOP
-        hset = {x.lower() for x in _words_clean(title.replace("—", " "))} - STOP
-        if tset and len(tset & hset) / len(tset) >= 0.5:
-            E.append(f"{w}: thumbnail text {tx!r} repeats the title - it must ADD information")
-        wa, wb = _tc(th.get("window_in"), w + " thumb.window_in", E), _tc(th.get("window_out"), w + " thumb.window_out", E)
-        if wa is not None and wb is not None:
-            if not (1.5 <= wb - wa <= 6):
-                W.append(f"{w}: thumbnail window should be about 3 s")
-            if not any(parse_tc(c["in"]) <= wa and wb <= parse_tc(c["out"]) + 1 for c in vc):
-                E.append(f"{w}: thumbnail window must sit inside one of this video's case ranges")
+                case_text = ""
+                if segs is not None:
+                    sa, sb = parse_tc(vc[0]["in"]), max(parse_tc(c["out"]) for c in vc)
+                    case_text = " ".join(s["text"] for s in segs if parse_tc(vc[0]["in"]) - 1 <= s["start"] <= sb + 1)
+                V10.check_titles_v10(v, lead, case_text, plan.get("judge_name") or cfg.get("judge_name", "Judge Boyd"),
+                                     banks, E, W)
+            for label, t in (("title", title), ("backup_title", bt)):
+                if v10_titles:
+                    break                                        # v10 validates titles[] instead (group T)
+                if not t:
+                    E.append(f"{w}: {label} missing")
+                    continue
+                nch, nw = len(t), len(_words_clean(t.replace("—", " ")))
+                if not (65 <= nch <= 90):
+                    E.append(f"{w}: {label} is {nch} characters (must be 65-90): {t!r}")
+                if not (13 <= nw <= 17):
+                    E.append(f"{w}: {label} is {nw} words (must be 13-17): {t!r}")
+                if t.count(" — ") != 1 or ":" in t or "|" in t:
+                    E.append(f"{w}: {label} must use exactly one ' — ' em dash and no colon/pipe: {t!r}")
+                if "*" in t or EMOJI.search(t):
+                    E.append(f"{w}: {label} has asterisks or emoji")
+                first = (re.findall(r"[A-Za-z]+", t) or [""])[0].lower()
+                if first in ADJ_LABELS:
+                    E.append(f"{w}: {label} opens on an adjective label ('{first}') - never")
+                setup, payoff = _title_halves(t)
+                caps = _caps_words(t)
+                if len(caps) != 1:
+                    E.append(f"{w}: {label} needs exactly ONE all-caps power word, found {caps}")
+                elif caps[0] not in _caps_words(payoff):
+                    E.append(f"{w}: {label}: the ALL-CAPS word must be in the payoff half (after the em dash)")
+                if any(a in t.lower() for a in APPEARANCE):
+                    W.append(f"{w}: {label} may be built on appearance - check")
+                if not re.search(r"\d", t):
+                    W.append(f"{w}: {label} has no number - add one if the case gives one")
+                if label == "title" and "judge boyd" in t.lower():
+                    title_judge += 1
+            if title and bt and not v10_titles:
+                s1, p1 = _title_halves(title)
+                s2, p2 = _title_halves(bt)
+                norm = lambda x: re.sub(r"[^a-z0-9 ]", "", x.lower()).strip()
+                if norm(s1) == norm(s2) or norm(p1) == norm(p2):
+                    E.append(f"{w}: title and backup share a half - they must differ on BOTH halves")
+                f1 = (norm(s1).split() or [""])[0]
+                f2 = (norm(s2).split() or [""])[0]
+                if f1 == f2:
+                    E.append(f"{w}: backup must use a DIFFERENT setup opener (both start with '{f1}')")
+            # --- thumbnail
+            th = v.get("thumbnail") or {}
+            tx = (th.get("text") or "").strip()
+            tw = _words_clean(tx)
+            if not (2 <= len(tw) <= 5):
+                E.append(f"{w}: thumbnail text must be 2-5 words, got {len(tw)}: {tx!r}")
+            gold = (th.get("gold_word") or "").strip().strip(".,!?\"'").lower()
+            if not gold or gold not in [x.lower() for x in tw]:
+                E.append(f"{w}: gold_word must be exactly one word from the thumbnail text")
+            if th.get("placement") not in ("top", "bottom"):
+                E.append(f"{w}: thumbnail placement must be top|bottom")
+            tset = {x.lower() for x in tw} - STOP
+            hset = {x.lower() for x in _words_clean(title.replace("—", " "))} - STOP
+            if tset and len(tset & hset) / len(tset) >= 0.5:
+                E.append(f"{w}: thumbnail text {tx!r} repeats the title - it must ADD information")
+            wa, wb = _tc(th.get("window_in"), w + " thumb.window_in", E), _tc(th.get("window_out"), w + " thumb.window_out", E)
+            if wa is not None and wb is not None:
+                if not (1.5 <= wb - wa <= 6):
+                    W.append(f"{w}: thumbnail window should be about 3 s")
+                if not any(parse_tc(c["in"]) <= wa and wb <= parse_tc(c["out"]) + 1 for c in vc):
+                    E.append(f"{w}: thumbnail window must sit inside one of this video's case ranges")
         # --- description / metadata
         d = v.get("description") or {}
         for k in ("first_line", "what_happens", "search_question", "answer", "related_question"):

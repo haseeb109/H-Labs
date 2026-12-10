@@ -116,12 +116,39 @@ def edit_sheet_tt(plan, video, tl, durs):
     L.append("▶️ MID-ROLLS — " + " · ".join(fmt_tc(t, False) for t in mr) + "  (on the seams between cases)\n")
     th = video["thumbnail"]
     L.append(f"▶️ THUMBNAIL — screenshot inside {th['window_in']}–{th['window_out']}: \"{th['text']}\" (gold: {th['gold_word']}, {th['placement']} third)")
-    L.append(f"QUIZ (pinned comment): {video['quiz'].get('question', '')}")
+    L.append(f"QUIZ (pinned comment): {(video.get('quiz') or {}).get('question', '')}")
+    L.append(f"\nRUNTIME: {fmt_dur(tl['total'])}")
+    return "\n".join(L)
+
+
+def edit_sheet_v11(plan, video, tl, durs):
+    """Edit sheet for Trial Tales v11: the fixed first 33 s, then setup / case / explainers / outcome per case, outro, end screen."""
+    by_id = {c["id"]: c for c in plan["cases"]}
+    L = ["╔" + "═" * 62 + "╗", "║  EDIT SHEET — TRIAL TALES v11",
+         f"║  VIDEO {video['n']} · {fmt_dur(tl['total'])} · source: {plan['source_file']}", "╚" + "═" * 62 + "╝\n"]
+    for sg in tl["segments"]:
+        k = sg["kind"]
+        line = f"{fmt_tc(sg['start'], False)}  {k.upper():<10} {sg['dur']:6.1f} s"
+        if sg.get("case_id") is not None and sg.get("case_id") in by_id:
+            line += f"   case {sg['case_id']} {by_id[sg['case_id']].get('name', '')}"
+        if sg.get("parts"):
+            line += "   source " + ", ".join(f"{fmt_tc(a, False)}-{fmt_tc(b, False)}" for a, b in sg["parts"][:3]) + \
+                (" ..." if len(sg["parts"]) > 3 else "")
+        if sg.get("text"):
+            line += f'\n            "{sg["text"]}"'
+        L.append(line)
+    hk = video.get("hook") or {}
+    L += ["", f"HOOK  {hk.get('in')}-{hk.get('out')}  callout: \"{hk.get('headline', '')}\"",
+          f"THUMBNAIL  \"{(video.get('thumbnail') or {}).get('text', '')}\" (yellow: {(video.get('thumbnail') or {}).get('gold_word', '')})",
+          "TITLES (1 = default upload title):"]
+    L += [f"  {t.get('slot')}. [{t.get('pattern')}] {t.get('text')}" for t in video.get("titles") or []]
     L.append(f"\nRUNTIME: {fmt_dur(tl['total'])}")
     return "\n".join(L)
 
 
 def edit_sheet(plan, video, tl, durs):
+    if any(s["kind"] in ("sting", "setup") for s in tl["segments"]):
+        return edit_sheet_v11(plan, video, tl, durs)
     if not any(s["kind"] == "vo1" for s in tl["segments"]):
         return edit_sheet_tt(plan, video, tl, durs)
     by_id = {c["id"]: c for c in plan["cases"]}
@@ -232,11 +259,12 @@ def metadata(plan, video, tl, cfg, source_url="", chs=None):
     L.append("TAGS  (paste as one line)\n" + line + "\n")
     L.append("PINNED COMMENT\n" + video["pinned_comment"] + "\n")
     L.append("COMMUNITY POST  (T+2h)\n" + video["community_post"] + "\n")
-    q = video["quiz"]
-    L.append("QUIZ  (on screen at the end)\n" + q["question"])
-    for k in "ABC":
-        L.append(f"  {k}) {q['options'][k]}")
-    L.append(f"Answer: {q.get('answer') or 'left open — answer in the comments'}\n")
+    q = video.get("quiz")
+    if isinstance(q, dict) and q.get("question"):        # Trial Tales v11 has no quiz
+        L.append("QUIZ  (on screen at the end)\n" + q["question"])
+        for k in "ABC":
+            L.append(f"  {k}) {(q.get('options') or {}).get(k, '')}")
+        L.append(f"Answer: {q.get('answer') or 'left open — answer in the comments'}\n")
     slot = video["publish"]["slot"]
     L.append(f"PUBLISH\n{slot}  =  {PKT.get(slot, '')}\nSchedule it — do not publish live.")
     fu = video.get("followup_owed")

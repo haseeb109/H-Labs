@@ -1,0 +1,193 @@
+{
+  "id": "trial_tales_v11",
+  "name": "Trial Tales v11",
+  "renderer": "tt",
+  "look": "v11",
+  "prompt_master": "prompts/master_v9.md",
+  "prompt_addendum": "prompts/json_addendum.md",
+  "prompt_extra": "prompts/v11_rules.md",
+  "title_rules": "prompts/title_rules.md",
+  "prompt_modules": {
+    "mode_all.md": "prompts/v11_mode_all.md",
+    "titles_core.md": "prompts/v11_titles_core.md",
+    "overlays.md": "prompts/v11_overlays.md",
+    "video_schema.md": "prompts/v11_video_schema.md",
+    "packaging.md": "prompts/v11_packaging.md",
+    "example_pass_a.md": "",
+    "example_pass_b.md": ""
+  },
+  "studio_folders": [
+    "music"
+  ],
+  "config": {
+    "pack": "trial_tales_v11",
+    "channel_name": "Trial Tales",
+    "logo_file": "assets/logo_gold.png",
+    "channel_intro_file": "assets/trialtales_gold_gavel_sting.mp4",
+    "intro_seconds_tt": 3.0,
+    "coming_up_tag": false,
+    "use_hyperframes": false,
+    "vo_clip_max": 18.0,
+    "vo_clip_target": 17.0,
+    "hook_min": 10.0,
+    "hook_max": 15.0,
+    "loudness_lufs": -14,
+    "audio_cleanup": true,
+    "export_width": 3840,
+    "export_height": 2160,
+    "v11": {
+      "run_modes": {
+        "30": {
+          "target_minutes": 30,
+          "max_cases": 3
+        },
+        "60": {
+          "target_minutes": 60,
+          "max_cases": 6
+        }
+      },
+      "min_case_minutes": 8,
+      "target_minutes_by_category": {
+        "harsh_sentence": 38,
+        "attitude_outburst": 22,
+        "probation_dwi": 33,
+        "jail_treatment": 30,
+        "caught_lying": 44,
+        "family_emotional": 30
+      },
+      "merge_short_cases_same_category": true,
+      "unpaired_7_9": "skip",
+      "intro": {
+        "logo_sting_max_seconds": 3,
+        "title_card": false
+      },
+      "hook": {
+        "min_seconds": 10,
+        "max_seconds": 15,
+        "must_end_before_outcome": true
+      },
+      "setup_voice": {
+        "max_seconds": 18,
+        "show_case_card": true,
+        "words": [
+          35,
+          45
+        ]
+      },
+      "bridge_voice": {
+        "words": [
+          20,
+          35
+        ],
+        "min_gap_minutes": 5
+      },
+      "outro": {
+        "max_seconds": 15,
+        "words": [
+          20,
+          30
+        ]
+      },
+      "end_screen_seconds": 20,
+      "case_rules": {
+        "start_marker_regex": "(?i)\\bcalling\\s+(case\\s+)?(number\\s+)?CR\\s?-?\\d+",
+        "reaction_hold_seconds": 2.5,
+        "max_dead_air_seconds": 2.0,
+        "max_static_shot_seconds": 20
+      },
+      "voice_names_judge": true,
+      "text": {
+        "font": "hf/fonts/Anton-Regular.ttf",
+        "color": "#FFFFFF",
+        "accent_color": "#FFD400",
+        "box": {
+          "color": "#000000",
+          "opacity": 0.7,
+          "padding_px": 18
+        },
+        "min_height_ratio": 0.06,
+        "callout": {
+          "words_min": 3,
+          "words_max": 7,
+          "seconds": 3.5,
+          "max_per_minute_heated": 3,
+          "min_gap_seconds": 8
+        },
+        "context_overlay": {
+          "words_min": 4,
+          "words_max": 8,
+          "seconds": 4.5,
+          "every_minutes": 5
+        },
+        "animation_seconds": 0.2
+      },
+      "visual": {
+        "split_screen": {
+          "enabled": true,
+          "divider_color": "#C9A227",
+          "divider_px": 6,
+          "back_after_seconds": 4,
+          "speech_window_seconds": 10
+        },
+        "slow_zoom": {
+          "from": 1.0,
+          "to": 1.15,
+          "max": 1.2,
+          "seconds": [
+            3,
+            5
+          ]
+        },
+        "highlight_circle": {
+          "color": "#E10600",
+          "seconds": 2.5
+        },
+        "watermark": {
+          "corner": "top_right",
+          "width_ratio": 0.08,
+          "opacity": 0.7
+        }
+      },
+      "audio": {
+        "court_lufs": -14,
+        "music_under_voice_db": -24,
+        "music_fade_seconds": 1.0,
+        "court_duck_db": -20,
+        "whoosh_db": -18
+      },
+      "thumbnail": {
+        "words": [
+          3,
+          4
+        ],
+        "face_height": [
+          0.4,
+          0.55
+        ],
+        "judge_face_max_width": 0.35,
+        "max_bytes": 2000000
+      },
+      "titles": {
+        "per_video": 5,
+        "length_chars": [
+          55,
+          80
+        ],
+        "max_caps_words": 1,
+        "banned_phrases": [
+          "SHUTS DOWN",
+          "Exposed the Real Story",
+          "Last Chance",
+          "Final Warning",
+          "Disrespected",
+          "Mocked",
+          "Instantly Regretted",
+          "Must Watch"
+        ]
+      },
+      "blocked_case_ids": []
+    }
+  },
+  "renderer_module": "engine/render_v11.py",
+  "renderer_class": "V11Renderer"
+}

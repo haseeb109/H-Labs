@@ -210,6 +210,8 @@ async function openOut(run) { await api("/api/open", { rel: run }); toast("Openi
 /* ------------------------------------------------------------------ new run */
 const PREVIEW = {
   trial_tales: ["#16161A", '<i style="left:10px;top:10px;width:46px;height:7px;background:#E2761B"></i><i style="left:10px;right:10px;top:24px;height:34px;background:#3B3D45"></i><i style="left:10px;bottom:9px;width:70px;height:6px;background:#F4F4F4"></i>'],
+  // Trial Tales v11 (Dec 2026 spec): full-frame footage, yellow-accent callout in a black box, gold logo top-right
+  trial_tales_v11: ["#0B0B0D", '<i style="left:0;right:0;top:0;bottom:0;background:#34363E"></i><i style="right:6px;top:6px;width:16px;height:7px;background:#C9A227"></i><i style="left:22%;right:22%;bottom:9px;height:11px;background:rgba(0,0,0,.75);border-left:20px solid #FFD400"></i>'],
   overruled: ["#1B2A44", '<i style="left:10px;top:12px;width:62px;height:46px;background:#4A5C7C"></i><i style="right:10px;top:12px;width:44px;height:46px;background:#F3EEE3"></i><i style="left:10px;bottom:9px;width:96px;height:6px;background:#B4232C"></i>'],
   court_beacon: ["#050608", '<i style="left:0;right:0;top:0;height:9px;background:#121722"></i><i style="left:10px;right:10px;top:16px;height:44px;background:#2E3440"></i><i style="right:10px;bottom:8px;width:22px;height:12px;background:#5B8DEF"></i><i style="right:36px;bottom:8px;width:22px;height:12px;background:#5B8DEF"></i>'],
   // documentary styles: their court frame at a glance (2026-11-25)

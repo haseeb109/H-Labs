@@ -11,6 +11,7 @@ from . import validate_v10 as V10
 from .config import style_path
 from .timeutil import parse_tc, fmt_tc
 from . import vo as V
+from . import v11 as V11
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -108,8 +109,9 @@ def _tb(c):
     return (f.get("surprise_ruling", 0) + f.get("judge_confrontation", 0), c.get("_dur", 0), -parse_tc(c["in"]))
 
 
-def case_prompt(case, cfg, judge):
-    """Pass B prompt: packaging system + titles + overlays + the style's extras + THIS case + transcript slice."""
+def case_prompt(case, cfg, judge, unit=None):
+    """Pass B prompt: packaging system + titles + overlays + the style's extras + THIS case + transcript slice.
+    unit = the cases of one Trial Tales v11 video (same-category short cases joined), lead first."""
     # video_schema.md: without the exact field shapes the model invented its own (tc_in, list options, string
     # vo_final) and every case failed validation on 03p3ATnv6dY (2026-10-25)
     parts = [_shared("packaging.md", cfg), _shared("video_schema.md", cfg), _shared("titles_core.md", cfg)]
@@ -122,7 +124,8 @@ def case_prompt(case, cfg, judge):
     parts.append(_shared("overlays.md", cfg))
     if cfg.get("_prompt_extra"):
         parts.append(style_path(cfg, cfg["_prompt_extra"]).read_text(encoding="utf-8"))
-    fill = {"{JUDGE_NAME}": judge, "{CHANNEL}": cfg.get("channel_name", ""),
+    from . import v11 as V11
+    fill = {"{JUDGE_NAME}": V11.short_judge(judge) if V11.on(cfg) else judge, "{CHANNEL}": cfg.get("channel_name", ""),
             "{MIN_CASE}": fmt_tc(float(cfg.get("min_case_minutes", 8.0)) * 60, False)}
     txt = "\n\n".join(p for p in parts if p)
     for k, v in fill.items():
@@ -130,6 +133,12 @@ def case_prompt(case, cfg, judge):
     if cfg.get("_dossier"):                      # documentary styles: the earlier hearings of this defendant (tools/dossier.py)
         from . import dossier as DOS
         txt += DOS.prompt_block(DOS.earlier(cfg["_dossier"], cfg.get("_upload", ""), ROOT / cfg.get("state_dir", "state")))
+    if unit and len(unit) > 1:
+        case_json = json.dumps([{k: v for k, v in x.items() if not k.startswith("_")} for x in unit], indent=1, ensure_ascii=False)
+        txt += ("\n\n" + "═" * 64 + f"\n THE {len(unit)} CASES OF THIS VIDEO (JSON, play order: " +
+                ", ".join(str(x["id"]) for x in unit) + ")\n" + "═" * 64 + "\n" + case_json
+                + "\n\nNow output the single {\"video\": {...}} JSON object with case_ids in that order.")
+        return txt
     case_json = json.dumps({k: v for k, v in case.items() if not k.startswith("_")}, indent=1, ensure_ascii=False)
     txt += ("\n\n" + "═" * 64 + "\n THE CASE (JSON)\n" + "═" * 64 + "\n" + case_json
             + "\n\nNow output the single {\"video\": {...}} JSON object.")
@@ -137,6 +146,15 @@ def case_prompt(case, cfg, judge):
 
 
 def _shared(name, cfg):
+    """A v10 prompt module from prompts/shared/ (ROOT-level, shared by every style pack). A style pack may replace one with its
+    own file (style.json "prompt_modules": {"titles_core.md": "prompts/..."}; "" = the module is left out)."""
+    over = (cfg or {}).get("_prompt_modules") or {}
+    if name in over:
+        if not over[name]:
+            return ""
+        from .config import style_path as _sp
+        q = _sp(cfg, over[name])
+        return q.read_text(encoding="utf-8") if q.exists() else ""
     p = ROOT / "prompts" / "shared" / name
     return p.read_text(encoding="utf-8") if p.exists() else ""
 
@@ -434,7 +452,11 @@ def _pass_b_once(c, pb, prompt_b, plan, judge, stream_len, segs, cfg, ui, work, 
         if cfg.get("_renderer") == "doc":         # documentary: fill / drop what the brain got wrong before judging it
             from . import doc_pack as DP
             DP.sanitize(vobj, c, plan["cases"], segs, cfg)
-        if isinstance(vobj, dict):                # timing is arithmetic: the script fixes it, the brain gets only wording back
+        _unit = (c.get("_unit_cases") or [c])
+        if isinstance(vobj, dict) and V11.on(cfg):
+            for _n in V11.fix_video(vobj, _unit, segs, cfg, V11.ENV.get("env")):
+                ui(f"  script fixed: {_n}")
+        elif isinstance(vobj, dict):                # timing is arithmetic: the script fixes it, the brain gets only wording back
             _tmp = dict(c, overlays=vobj.get("overlays"))
             _notes = VAL.fix_overlays(_tmp, segs, cfg)
             if isinstance(vobj.get("overlays"), list):
@@ -442,7 +464,7 @@ def _pass_b_once(c, pb, prompt_b, plan, judge, stream_len, segs, cfg, ui, work, 
             _h = VAL.fix_hook(vobj, c, segs, cfg)
             if _notes or _h:
                 ui(f"  script fixed: " + "; ".join((_notes[:3] + ([_h] if _h else []))) + (" ..." if len(_notes) > 3 else ""))
-        probe = {"n": c["rank"], "schema": "v10", **vobj, "case_ids": [c["id"]], "bridges": vobj.get("bridges", [])}
+        probe = {"n": c["rank"], "schema": "v10", **vobj, "case_ids": [x["id"] for x in _unit], "bridges": vobj.get("bridges", [])}
         _fill_titles(probe)          # title/backup_title exist in the final plan, so check them here (thumbnail rule)
         # Judge THIS case only: its overlays come from this reply (the overlay rules read case.overlays), and
         # other cases' overlays are left out - before, a finished case's overlay error was sent to every later
@@ -450,12 +472,15 @@ def _pass_b_once(c, pb, prompt_b, plan, judge, stream_len, segs, cfg, ui, work, 
         ovs = vobj.get("overlays") if isinstance(vobj.get("overlays"), list) else []
         cases_v = [dict(x, overlays=ovs) if x["id"] == c["id"] else {k: v for k, v in x.items() if k != "overlays"}
                    for x in plan["cases"]]
+        if V11.on(cfg):                           # v11 on-screen text belongs to the video, not to a case
+            cases_v = [{k: v for k, v in x.items() if k != "overlays"} for x in plan["cases"]]
         try:
             berrs, _w = VAL.validate({"schema": "v10", "mode": "all", "cases": cases_v, "videos": [probe],
                                       "judge_name": judge, "gaps": plan.get("gaps", [])},
                                      stream_len, segs, dict(cfg, **{"_single_video": c["id"]}))
             other = re.compile(r"^case (\d+)\b")
-            berrs = [e for e in berrs if not (other.match(e) and int(other.match(e).group(1)) != c["id"])]
+            _mine = {x["id"] for x in _unit}
+            berrs = [e for e in berrs if not (other.match(e) and int(other.match(e).group(1)) not in _mine)]
         except Exception as ex:  # noqa: shape surprises become repairable, never crashes
             berrs = [f"validator could not read this video object ({ex}) - check field shapes against the schema"]
         if not berrs:
@@ -473,8 +498,13 @@ def _package_case(c, plan, judge, lines, stream_len, segs, cfg, ui, work, pass_b
     cui(f"  PASS B (packaging) #{c['rank']} {c['name']}...")
     pb = _provider_cfg(cfg, pass_b_brain)
     a, b = parse_tc(c["in"]), parse_tc(c["out"])
-    prompt_b = case_prompt(c, pb, judge) + "\n\n" + "═" * 64 + \
+    unit = c.get("_unit_cases") or [c]
+    prompt_b = case_prompt(c, pb, judge, unit) + "\n\n" + "═" * 64 + \
         "\n TRANSCRIPT SLICE (this case only)\n" + "═" * 64 + "\n" + "\n".join(case_slice_lines(lines, a, b))
+    for x in unit[1:]:
+        xa, xb = parse_tc(x["in"]), parse_tc(x["out"])
+        prompt_b += ("\n\n" + "═" * 64 + f"\n TRANSCRIPT SLICE (case {x['id']} {x.get('name', '')})\n" + "═" * 64 + "\n"
+                     + "\n".join(case_slice_lines(lines, xa, xb)))
     brain_used = pass_b_brain
     vobj, berrs = _pass_b_loop(c, pb, prompt_b, plan, judge, stream_len, segs, cfg, cui, work)
     fb = _fallback_for(cfg, pass_b_brain)
@@ -572,7 +602,23 @@ def build_plan(segs, lines, scan_text, stream_len, cfg, ui=print, work=None, sca
             ui(f"  boundary refinement skipped: {type(e).__name__}: {e} - the brain's case OUT times are used as they are")
 
     # ---------- script step ----------
-    used = rank_used(finalize_cases(plan, cfg))
+    if V11.on(cfg):
+        # Trial Tales v11: skip list, cleaning (dead air, outcome + 2.5 s), 0-21 score, same-category joins, ranking
+        env = None
+        if video_path and Path(video_path).exists():
+            try:
+                env = V11.audio_env(video_path, work)
+            except Exception as e:  # noqa - no loudness: silence cuts / raised-voice scoring use the transcript only
+                ui(f"  v11 loudness skipped ({type(e).__name__}: {e})")
+        V11.ENV["env"] = env
+        units = V11.finalize(plan, cfg, segs, env, ui)
+        for u in units:
+            u[0]["_unit_cases"] = u
+            if len(u) > 1:
+                ui(f"  v11 joined {len(u)} {u[0].get('category')} cases: {V11.describe_unit(u)}")
+        used = [u[0] for u in units]
+    else:
+        used = rank_used(finalize_cases(plan, cfg))
     plan["cases"] = sorted(plan.get("cases", []), key=lambda c: parse_tc(c["in"]))
     if not used:
         return plan, ["no case reached the minimum length for its own video"]
@@ -608,20 +654,30 @@ def build_plan(segs, lines, scan_text, stream_len, cfg, ui=print, work=None, sca
 def apply_package(plan, c, vobj, berrs, brain_used, ui=print):
     """Put one Pass B result into the plan (a video), or set the case aside (needs_review)."""
     c["packaged_by"] = brain_used
+    unit = c.pop("_unit_cases", None) or [c]          # v11: the cases joined into this video (lead first)
     if vobj is None or berrs:
         ui(f"  ! {c['name']} stays unrendered (needs_review) - see brain_reply_B_{c['id']}_*.txt")
-        c["needs_review"] = True
-        c["status"] = "skipped"
-        c["reject_reason"] = "packaging failed validation - needs review"
+        for x in unit:
+            x["needs_review"] = True
+            x["status"] = "skipped"
+            x["reject_reason"] = "packaging failed validation - needs review"
         return None
     c.pop("needs_review", None)
     c.pop("reject_reason", None)
     c["status"] = "used"
-    c["overlays"] = vobj.get("overlays") or []      # Pass B owns the final overlay list
-    vobj.setdefault("case_ids", [c["id"]])
+    if not vobj.get("callouts") and "explainers" not in vobj:
+        c["overlays"] = vobj.get("overlays") or []  # Pass B owns the final overlay list (v11: the video keeps them)
     vobj["n"] = c["rank"]
     vobj["rank"] = c["rank"]
-    vobj["bridges"] = []
+    if len(unit) > 1 or "explainers" in vobj:         # v11 video (fix_video always writes "explainers")
+        vobj["case_ids"] = [x["id"] for x in unit]
+        for x in unit[1:]:
+            x["status"] = "used"
+            x.pop("reject_reason", None)
+            x["packaged_by"] = brain_used
+    else:
+        vobj.setdefault("case_ids", [c["id"]])
+        vobj["bridges"] = []
     _fill_titles(vobj)
     if vobj.get("_pack_notes"):
         ui(f"  {c['name']}: " + "; ".join(vobj["_pack_notes"][:6]))
@@ -634,6 +690,14 @@ def repackage(plan, segs, lines, stream_len, cfg, ui=print, work=None):
     """Retry of a mode-all run: the cases the last run set aside (needs_review) get a fresh Pass B; the rest of the
     saved plan (Pass A + the finished packaging) is kept. -> number of cases that now have a video."""
     todo = [c for c in plan.get("cases", []) if c.get("needs_review") and c.get("rank")]
+    if V11.on(cfg):                                   # v11: one retry per joined video (its lead), with all its cases
+        by_id = {x["id"]: x for x in plan.get("cases", [])}
+        todo = [c for c in todo if (c.get("v11") or {}).get("lead", True)]
+        for c in todo:
+            ids = (c.get("v11") or {}).get("unit") or [c["id"]]
+            c["_unit_cases"] = [by_id[i] for i in ids if i in by_id]
+            for x in c["_unit_cases"]:
+                x["status"] = "used"
     if not todo:
         return 0
     judge = plan.get("judge_name") or cfg.get("judge_name", "the judge")

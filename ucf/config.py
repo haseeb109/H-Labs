@@ -170,6 +170,7 @@ def load(path=None, style=None):
         cfg["_look"] = s.get("look", "tt")                  # "ov" = Overruled renderer (same locked structure family)
         cfg["_prompt_extra"] = s.get("prompt_extra")
         cfg["_title_rules"] = s.get("title_rules")
+        cfg["_prompt_modules"] = dict(s.get("prompt_modules") or {})   # shared prompt module -> the pack's own ("" = left out)
         cfg["_prompt_master"] = s.get("prompt_master", "prompts/master_v9.md")
         cfg["_prompt_addendum"] = s.get("prompt_addendum", "prompts/json_addendum.md")
         for k, v in (s.get("config") or {}).items():

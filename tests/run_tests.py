@@ -3047,6 +3047,90 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t76_trial_tales_v11():
+    """Trial Tales v11 (owner spec Dec 9 2026): new style pack next to the old one - scoring, skip list, same-category joins,
+    cleaning (outcome + 2.5 s, dead air), callout trimming, hook before the outcome, v11 title rules, prompt modules."""
+    from ucf import v11 as V, timeline as TL, config, brain as B, judge_neutral as JN
+    from ucf.timeutil import fmt_tc
+    assert {"trial_tales", "trial_tales_v11"} <= set(config.style_list()), "the old Trial Tales stays, v11 is added"
+    old = json.loads((ROOT / "styles" / "trial_tales" / "style.json").read_text(encoding="utf-8"))
+    assert old.get("renderer") == "tt" and "pack" not in (old.get("config") or {})
+    cfg = config.load(style="trial_tales_v11")
+    assert V.on(cfg) and not V.on(config.load(style="trial_tales"))
+    assert cfg["intro_seconds_tt"] == 3.0 and Path(ROOT / cfg["channel_intro_file"]).exists()
+    from ucf import tts
+    assert abs(tts.dur(ROOT / cfg["channel_intro_file"]) - 3.0) < 0.05, "logo sting is 3 s"
+    # prompt modules: v11 titles / scoring replace the shared v10 ones
+    p = B.build_prompt({"source_file": "x.mp4", "stream_length": "1:00:00", "channel_name": "Trial Tales", "judge_name": "Judge Boyd"},
+                       "", [], [], dict(cfg, mode="all"))
+    assert "TRIAL TALES v11" in p and "v11 TITLES" in p and "FIVE DIFFERENT STYLES" not in p and "VIRALITY. For every" not in p
+    # score + skip list
+    sig = {k: 2 for k in V.SIGNALS}
+    assert V.score({"category": "harsh_sentence", "signals": sig})[0] == 15
+    assert V.score({"category": "caught_lying", "signals": sig})[0] == 13
+    segs = [{"start": 10.0, "end": 14.0, "text": "This is a case of sexual assault of a child"}]
+    assert "child" in V.skip_reason({"in": "0:00:05", "out": "0:00:30"}, segs)
+    assert V.skip_reason({"in": "0:00:05", "out": "0:00:30"}, [{"start": 10.0, "text": "my child needs me"}]) == ""
+    # finalize: 14+ solo leads, short same-category cases joined, under 7 skipped, categories alternated
+    def case(i, a, b, cat, sc, out_ok=3):
+        g = {k: 0 for k in V.SIGNALS}
+        g["clear_outcome"] = out_ok
+        rem = sc - out_ok - V.PRIORITY_POINTS[V.CATEGORIES[cat]]
+        for k in V.SIGNALS:
+            if k != "clear_outcome":
+                g[k] = min(3, max(0, rem))
+                rem -= g[k]
+        return {"id": i, "name": f"N{i}", "in": fmt_tc(a), "out": fmt_tc(b), "status": "used", "category": cat, "signals": g}
+    pl = {"cases": [case(1, 0, 900, "harsh_sentence", 13), case(2, 1000, 1300, "probation_dwi", 10),
+                    case(3, 1400, 1700, "probation_dwi", 11), case(4, 1800, 2700, "harsh_sentence", 12),
+                    case(5, 2800, 3700, "attitude_outburst", 12), case(6, 3800, 4000, "caught_lying", 6)]}
+    units = V.finalize(pl, dict(cfg, min_case_minutes=8), [], None, lambda *m: None)
+    ids = [[c["id"] for c in u] for u in units]
+    assert [3, 2] in ids and [6] not in ids, ids
+    cats = [u[0]["category"] for u in units]
+    assert all(a != b for a, b in zip(cats, cats[1:])), cats
+    assert next(c for c in pl["cases"] if c["id"] == 6)["status"] == "skipped"
+    # cleaning: ends 2.5 s after the LAST outcome line, dead air cut, cuts honoured by the timeline
+    import numpy as np
+    env = np.full(3000, -25.0, dtype="float32")
+    env[400:470] = -70.0                                  # 7 s of silence at 40-47 s
+    segs = [{"start": t, "end": t + 3, "text": "words here"} for t in range(10, 40, 4)] + \
+           [{"start": t, "end": t + 3, "text": "more words"} for t in range(47, 120, 4)] + \
+           [{"start": 120.0, "end": 124.0, "text": "I sentence you to five years in the Texas Department"},
+            {"start": 140.0, "end": 143.0, "text": "next please"}]
+    c = {"id": 9, "name": "X", "in": "0:00:10", "out": "0:02:30", "ruling_tc": "0:02:00", "status": "used"}
+    V.clean_case(c, segs, env, cfg)
+    assert abs(parse_tc(c["out"]) - 126.5) <= 1.0, c["out"]
+    assert any(40 <= x <= 41 and 46 <= y <= 47 for x, y in c["_cuts"]), c["_cuts"]
+    assert TL.case_len(c) < parse_tc(c["out"]) - 10 - 5
+    # callout text: the words said, 3-7, verb + number kept
+    assert V.trim_phrase("Judge: I am not accepting this plea") == ("NOT ACCEPTING THIS PLEA", "NOT")
+    assert V.trim_phrase("This is your fourth violation.")[1] == "FOURTH"
+    # hook ends before the outcome
+    hs = [{"start": float(t), "end": t + 3.0, "text": txt} for t, txt in
+          ((20, "calling CR2469"), (60, "You failed to report four times"), (70, "I am not accepting this plea"),
+           (90, "I sentence you to five years in prison"))]
+    h = V.hook_select({"in": "0:00:20", "out": "0:01:40", "ruling_tc": "0:01:30", "result": {"sentence": "five years prison"}}, hs, None, cfg)
+    assert h and h[1] <= 90 - 0.3 and 10 <= h[1] - h[0] <= 15, h
+    # v11 titles: banned phrase, slot rules, 55-80 characters
+    vt = {"n": 1, "titles": [{"slot": 1, "pattern": "refuses", "text": "He Asked for Probation a Fourth Time — Judge Boyd REFUSES It"},
+                             {"slot": 2, "pattern": "bigger_problem", "text": "He Missed Every Meeting — Judge Boyd Saw a Bigger Problem Here"},
+                             {"slot": 3, "pattern": "thought_twist", "text": "He Thought One More Excuse Would Work — Judge Boyd Had the File"},
+                             {"slot": 4, "pattern": "probation_count", "text": "Four Violations on Probation — and Still He Asked for Mercy Again"},
+                             {"slot": 5, "pattern": "one_moment", "text": "One Question Ended His Last Chance at Staying Out of Prison"}]}
+    E, W_ = [], []
+    V.check_titles(vt, [{"category": "harsh_sentence", "name": "Marcus Hale"}], None, "Judge Stephanie Boyd", cfg, E, W_)
+    assert any("Last Chance" in e for e in E) and len(E) == 1, E
+    # judge name: the v11 setup voice may name the judge, the rest stays neutral
+    pl2 = {"videos": [{"vo1": {"text": "He stands before Judge Boyd today."}, "vo_final": {"text": "Judge Boyd ended it."}}], "cases": []}
+    JN.neutralize(pl2, JN.judge_names("Judge Boyd"), keep_setup=True)
+    assert "Judge Boyd" in pl2["videos"][0]["vo1"]["text"] and "Judge Boyd" not in pl2["videos"][0]["vo_final"]["text"]
+    src = (ROOT / "styles" / "trial_tales_v11" / "engine" / "render_v11.py").read_text(encoding="utf-8")
+    assert "export_width" in src and "split" in src and "_join_limited" in src
+    assert (ROOT / "tests" / "v11_smoke.py").exists()
+    return "v11 pack beside the old one: 0-21 score, skip list, same-category joins, outcome + 2.5 s, dead air, callouts, hook, titles"
+
+
 def t75_judge_call_outs():
     """2026-12-08 owner: every judge calls a case in their own words (LOCKED per judge); Studio has a Judge drop-down."""
     from ucf import judges as J, validate as VAL, scan, brain as B
@@ -3572,6 +3656,7 @@ def main():
     check(57, "ffmpeg / yt-dlp never wait on the console", t57_tools_never_read_console)
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
+    check(76, "Trial Tales v11 style pack", t76_trial_tales_v11)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)
