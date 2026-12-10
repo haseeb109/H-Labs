@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import Path
 
 from . import validate as VAL
-from .config import style_path
+from .config import api_key, style_path
 from .timeutil import fmt_tc
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -188,7 +188,7 @@ def build_prompt(plan_inputs, scan_text, lines, carried, cfg=None):
 
 
 def _stream_anthropic(messages, cfg, on_text=None):
-    key = os.environ.get("ANTHROPIC_API_KEY")
+    key = api_key("ANTHROPIC_API_KEY", "anthropic.env")
     if not key:
         raise RuntimeError("ANTHROPIC_API_KEY missing. Put it in ~/.config/umf/anthropic.env as ANTHROPIC_API_KEY=... "
                            "or use --brain manual (paste the prompt into Claude, save the JSON reply, pass --plan).")
@@ -354,7 +354,7 @@ def _stream_openai_compat(messages, cfg, on_text=None, _attempt=0):
     """Streaming chat-completions for Hive / DeepSeek / OpenAI (same SSE dialect)."""
     import time
     prov = PROVIDERS[cfg["brain"]]
-    key = os.environ.get(prov["key_env"])
+    key = api_key(prov["key_env"], prov["env_file"])
     if not key:
         raise RuntimeError(f"{prov['key_env']} missing. Put it in ~/.config/umf/{prov['env_file']} as "
                            f"{prov['key_env']}=... or use --brain manual / --brain mock.")

@@ -368,6 +368,12 @@ def stage_setup(R):
     # keep the active model in sync with the chosen provider unless the config pinned a custom one
     if R.cfg["brain"] in brain.PROVIDERS and R.cfg.get("model") == config.DEFAULTS["model"]:
         R.cfg.update(brain.cfg_for(R.cfg, R.cfg["brain"]))
+    # check the brain key now, not after a 20-minute download (2026-12-10: a key with a Cyrillic letter failed at plan)
+    if not R.a.plan and R.cfg["brain"] not in ("manual", "mock") and (not R.a.stage or STAGES.index(R.a.stage) >= STAGES.index("plan")):
+        _kp = brain.PROVIDERS.get(R.cfg["brain"]) or {"key_env": "ANTHROPIC_API_KEY", "env_file": "anthropic.env"}
+        if not config.api_key(_kp["key_env"], _kp["env_file"]):
+            raise RuntimeError(f"{_kp['key_env']} missing. Add it with menu 4 (or Studio > Settings), file "
+                               f"~/.config/umf/{_kp['env_file']}.")
     ui(f"style: {R.cfg['style']}  ({config.style_path(R.cfg)})  |  mode: {R.cfg['_mode_label']}  |  band: {band}")
     EV.run_start(style=R.cfg["style"], mode=R.cfg["_mode_label"], brain=R.cfg.get("brain"), queued=bool(R.a.queued),
                  stage_stop=R.a.stage, source="local file" if R.a.video_file else "url")

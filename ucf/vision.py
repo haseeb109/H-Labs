@@ -23,7 +23,11 @@ def _frames(video_path, best, n=8, span=16):
 def tie_break(video_path, best, case, cfg):
     """-> (tc, reason) or (None, reason). Conservative: any failure returns None."""
     from . import brain as B
-    key = __import__("os").environ.get("ANTHROPIC_API_KEY")
+    from .config import api_key
+    try:
+        key = api_key("ANTHROPIC_API_KEY", "anthropic.env")
+    except RuntimeError:
+        key = None
     if not key:
         return None, "no anthropic key for vision"
     frames = _frames(video_path, best)

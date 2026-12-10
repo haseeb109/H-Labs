@@ -794,7 +794,11 @@ def set_key(kid, value):
     spec = next((s for s in KEY_SPECS if s["id"] == kid), None)
     if not spec:
         raise ValueError("unknown key")
-    value = (value or "").strip().strip("'\"")
+    from ucf.config import clean_secret
+    value, note = clean_secret(value)
+    if note == "bad":
+        raise ValueError("that key has a non-English character (for example a Cyrillic letter). Copy it again from "
+                         "the website instead of typing it")
     if len(value) > 400 or any(c in value for c in "\r\n\0 ") or (value and not value.isprintable()):
         raise ValueError("that does not look like an API key (spaces, line breaks or too long)")
     KEY_DIR.mkdir(parents=True, exist_ok=True)

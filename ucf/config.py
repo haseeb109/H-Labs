@@ -1,6 +1,7 @@
 """Config + secrets. Keys live in ~/.config/umf/*.env (chmod 600) - never in the repo or in chat."""
 import json
 import os
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -232,16 +233,59 @@ def style_path(cfg, rel=""):
     return d / rel if rel else d
 
 
+# API keys are plain ASCII. A key pasted from a chat app, a PDF or typed on a Russian/Greek keyboard layout can carry
+# look-alike letters (Cyrillic "Х" for "X") or invisible characters; Python then cannot even send the request
+# ("'latin-1' codec can't encode character"). Invisible ones are dropped, look-alikes become the Latin letter.
+_LOOKALIKE = dict(zip("АВЕКМНОРСТХаеорсхуіІјЈѕЅԁ" "ΑΒΕΖΗΙΚΜΝΟΡΤΥΧαο" "０１２３４５６７８９",
+                      "ABEKMHOPCTXaeopcxyiIjJsSd" "ABEZHIKMNOPTYXao" "0123456789"))
+_INVISIBLE = set("\u200b\u200c\u200d\u2060\ufeff\u00a0\u00ad\u202f")
+KEY_NOTES = {}           # var -> "fixed" / "bad": what load_env found in that key (never the key itself)
+
+
+def clean_secret(v):
+    """(cleaned value, note). note "" = was fine, "fixed" = look-alike/invisible characters repaired,
+    "bad" = still has characters an API key cannot have."""
+    v = (v or "").strip().strip('"').strip("'")
+    if v.isascii():
+        return v, ""
+    out = "".join(_LOOKALIKE.get(c, c) for c in v if c not in _INVISIBLE).strip()
+    return out, ("fixed" if out.isascii() else "bad")
+
+
+def api_key(var, env_file):
+    """The key in os.environ[var], repaired by clean_secret; None when unset. Raises a plain message when the key has
+    a character no API key can have (instead of urllib's "'latin-1' codec can't encode character")."""
+    v, note = clean_secret(os.environ.get(var))
+    if not v:
+        return None
+    if note == "bad":
+        bad = sorted({f"'{c}' (U+{ord(c):04X})" for c in v if not c.isascii()})
+        raise RuntimeError(f"{var} has a wrong character: {', '.join(bad)}. API keys use only English letters and "
+                           f"digits. Copy the key again from the website (do not type it) and save it with menu 4 "
+                           f"(or Studio > Settings), file ~/.config/umf/{env_file}.")
+    return v
+
+
 def load_env():
     d = Path.home() / ".config" / "umf"
     if not d.exists():
         return
     for f in d.glob("*.env"):
         for line in f.read_text(encoding="utf-8", errors="ignore").splitlines():
-            line = line.strip()
+            line = line.strip().lstrip("\ufeff")
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+                k = k.strip()
+                v, note = clean_secret(v)
+                if note and k not in KEY_NOTES:
+                    KEY_NOTES[k] = note
+                    print(f"WARNING: {k} in {f.name} " + (
+                        "had a look-alike or invisible character (e.g. a Cyrillic letter); repaired it. If the service "
+                        "still says the key is wrong, copy the key again from the website and save it (menu 4)."
+                        if note == "fixed" else
+                        "has a character no API key can have. Copy the key again from the website and save it (menu 4)."),
+                        file=sys.stderr)
+                os.environ.setdefault(k, v)
 
 
 def rel(cfg, key):

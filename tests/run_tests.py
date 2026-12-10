@@ -3047,6 +3047,26 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t77_key_lookalike_letters():
+    """A pasted key with a Cyrillic 'X' (U+0425) crashed the brain call with "'latin-1' codec can't encode character"
+    after a 20-minute download (Studio log 2026-12-10). Look-alikes are repaired, a hopeless key gets a plain message."""
+    import os
+    from ucf import config
+    assert config.clean_secret("abc\u0425yz") == ("abcXyz", "fixed")
+    assert config.clean_secret("\ufeffabc\u200b") == ("abc", "fixed")
+    assert config.clean_secret("plainKEY123") == ("plainKEY123", "")
+    os.environ["HL_T77_KEY"] = "ab\u6c49"
+    try:
+        config.api_key("HL_T77_KEY", "t.env")
+        raise AssertionError("a key with a CJK letter must stop with a message")
+    except RuntimeError as e:
+        assert "wrong character" in str(e) and "menu 4" in str(e)
+    finally:
+        os.environ.pop("HL_T77_KEY", None)
+    src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+    assert "config.api_key(_kp[" in src, "the brain key is checked before the download"
+
+
 def t76_trial_tales_v11():
     """Trial Tales v11 (owner spec Dec 9 2026): new style pack next to the old one - scoring, skip list, same-category joins,
     cleaning (outcome + 2.5 s, dead air), callout trimming, hook before the outcome, v11 title rules, prompt modules."""
@@ -3661,6 +3681,7 @@ def main():
     check(58, "Studio Update button (restart + what changed)", t58_studio_update)
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
     check(76, "Trial Tales v11 style pack", t76_trial_tales_v11)
+    check(77, "API key with look-alike letters", t77_key_lookalike_letters)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)

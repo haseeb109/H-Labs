@@ -19,9 +19,14 @@ def load_env():
     if os.path.exists(ENV):
         for line in open(ENV):
             if "=" in line:
-                k, v = line.strip().split("=", 1)
-                os.environ.setdefault(k, v)
-    key = os.environ.get("AI33_API_KEY")
+                k, v = line.strip().lstrip("\ufeff").split("=", 1)
+                os.environ.setdefault(k.strip(), v)
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    from ucf.config import api_key                     # repairs look-alike letters, clear message for a broken key
+    try:
+        key = api_key("AI33_API_KEY", "ai33.env")
+    except RuntimeError as e:
+        sys.exit(str(e))
     if not key:
         sys.exit("AI33_API_KEY missing (expected in ~/.config/umf/ai33.env)")
     return key, os.environ.get("AI33_BASE_URL", "https://api.ai33.pro").rstrip("/")
