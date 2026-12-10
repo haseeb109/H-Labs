@@ -417,13 +417,12 @@ Step "Chromium for the graphics"
 # 5 min timeout, then the Edge / Chrome already on this PC (Chromium-based, Playwright drives it the same way). Only the
 # Overruled / Justice Served / Court Beacon graphics need it - Trial Tales and Trial Tales v11 draw without a browser.
 $chromeFile = Join-Path $RT "chromium_path.txt"
-$env:PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT = "300000"
+# Playwright itself retries 5 times per install: ONE install with a 60 s timeout = at most ~5 min (2026-12-10: 2 x 5 x 300 s
+# wasted 50 minutes on a PC where cdn.playwright.dev never answered before falling back to Edge)
+$env:PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT = "60000"
 $pwOk = $false
-for ($i = 1; $i -le 2 -and -not $pwOk; $i++) {
-    & $py -m playwright install chromium
-    if ($LASTEXITCODE -eq 0) { $pwOk = $true }
-    elseif ($i -lt 2) { Warn "Chromium download did not finish - trying once more..."; Start-Sleep -Seconds 5 }
-}
+& $py -m playwright install chromium
+if ($LASTEXITCODE -eq 0) { $pwOk = $true }
 if ($pwOk) {
     Remove-Item $chromeFile -ErrorAction SilentlyContinue
     Ok "chromium"
