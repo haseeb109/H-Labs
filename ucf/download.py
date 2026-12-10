@@ -7,9 +7,24 @@ import sys
 from pathlib import Path
 
 
+_OWN = {}
+
+
+def _own_ytdlp():
+    """True when the Python running H Labs has its own yt_dlp package."""
+    if "ok" not in _OWN:
+        import importlib.util
+        _OWN["ok"] = importlib.util.find_spec("yt_dlp") is not None
+    return _OWN["ok"]
+
+
 def _cmd(cfg, extra=None):
     """yt-dlp command prefix. `extra` (list) replaces config yt_dlp_extra_args (used by the download fallbacks)."""
-    base = [shutil.which("yt-dlp")] if shutil.which("yt-dlp") else [sys.executable, "-m", "yt_dlp"]
+    # 2026-12-10 (HP Victus): a yt-dlp from the PC's own Python on PATH (2026.07.04, 5 months old) was picked before H Labs'
+    # own (2026.12.06) -> 403 / "page needs to be reloaded" on every try. The yt-dlp of THIS Python (the .venv Setup keeps
+    # up to date) always wins; a yt-dlp on PATH is only the fallback when this Python has none.
+    base = [sys.executable, "-m", "yt_dlp"] if _own_ytdlp() else ([shutil.which("yt-dlp")] if shutil.which("yt-dlp") else
+                                                                   [sys.executable, "-m", "yt_dlp"])
     if shutil.which("node") and not shutil.which("deno"):
         base += ["--js-runtimes", "node"]
     if cfg.get("cookies_file"):

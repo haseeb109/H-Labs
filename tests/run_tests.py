@@ -3288,6 +3288,10 @@ def t74_four_logs_2026_12_08():
     assert not VAL.calls_cases([{"text": "good morning"}, {"text": "calling CR2469"}], 4)
     assert VAL.calls_cases([{"text": "calling CR2469"}, {"text": "now calling CR2470"}, {"text": "calling 2471"}], 4)
     shutil.rmtree(tmp, ignore_errors=True)
+    # 2026-12-10 HP Victus: an old yt-dlp on PATH was used instead of H Labs' own -> this Python's yt_dlp always wins
+    D._OWN.clear()
+    if D._own_ytdlp():
+        assert D._cmd({})[:3] == [sys.executable, "-m", "yt_dlp"], D._cmd({})[:3]
     return "no-internet wait + clear error, broken copy re-downloaded, caption tail transcribed, full round after empty, OUT clamped, best plan kept, C-04 for non-calling courts"
 
 
