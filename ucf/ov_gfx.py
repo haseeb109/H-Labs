@@ -9,6 +9,7 @@ import html as H
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+from .config import chromium_path as _chp
 
 FONTS = Path(__file__).resolve().parent.parent / "hf" / "fonts"   # overridden by set_fonts() with the style pack's hf/fonts
 
@@ -80,7 +81,7 @@ def _browser():
     if _pw["b"] is None:
         from playwright.sync_api import sync_playwright
         _pw["p"] = sync_playwright().start()
-        _pw["b"] = _pw["p"].chromium.launch(executable_path=os.environ.get("HL_CHROMIUM") or None)  # same override as Justice Served
+        _pw["b"] = _pw["p"].chromium.launch(executable_path=_chp())  # same override as Justice Served
         atexit.register(close)
     return _pw["b"]
 

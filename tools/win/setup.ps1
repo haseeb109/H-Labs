@@ -413,9 +413,42 @@ if (-not $smi) {
 
 # ---- 3. graphics browser ----
 Step "Chromium for the graphics"
-& $py -m playwright install chromium
-if ($LASTEXITCODE -ne 0) { Fail "Chromium download failed" }
-Ok "chromium"
+# 2026-12-10 (HP Victus): cdn.playwright.dev timed out after 30 s five times and the whole setup stopped. Now: two tries with a
+# 5 min timeout, then the Edge / Chrome already on this PC (Chromium-based, Playwright drives it the same way). Only the
+# Overruled / Justice Served / Court Beacon graphics need it - Trial Tales and Trial Tales v11 draw without a browser.
+$chromeFile = Join-Path $RT "chromium_path.txt"
+$env:PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT = "300000"
+$pwOk = $false
+for ($i = 1; $i -le 2 -and -not $pwOk; $i++) {
+    & $py -m playwright install chromium
+    if ($LASTEXITCODE -eq 0) { $pwOk = $true }
+    elseif ($i -lt 2) { Warn "Chromium download did not finish - trying once more..."; Start-Sleep -Seconds 5 }
+}
+if ($pwOk) {
+    Remove-Item $chromeFile -ErrorAction SilentlyContinue
+    Ok "chromium"
+} else {
+    $cands = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe",
+               "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+               "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe")
+    $found = $null
+    foreach ($c in $cands) {
+        if (-not $c -or -not (Test-Path $c)) { continue }
+        $old = $ErrorActionPreference; $ErrorActionPreference = "Continue"
+        $env:HL_CHROMIUM = $c
+        $t = & $py -c "import os; from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(executable_path=os.environ['HL_CHROMIUM']); g = b.new_page(); g.set_content('<b>ok</b>'); b.close(); p.stop(); print('CHROME-OK')" 2>&1 | Out-String
+        $ErrorActionPreference = $old
+        if ($t -match "CHROME-OK") { $found = $c; break }
+    }
+    if ($found) {
+        Set-Content -Path $chromeFile -Value $found -Encoding Ascii
+        Warn "Chromium could not be downloaded (internet / cdn.playwright.dev) - using the browser already on this PC: $found. Setup.bat tries the download again next time."
+    } else {
+        Remove-Item Env:HL_CHROMIUM -ErrorAction SilentlyContinue
+        Warn ("Chromium could not be downloaded and no working Edge / Chrome was found. Trial Tales and Trial Tales v11 work; " +
+              "Overruled / Justice Served / Court Beacon need it - run Setup.bat again when the internet is better.")
+    }
+}
 
 # ---- 4. optional extras (a failure here never stops the setup) ----
 Step "optional extras"

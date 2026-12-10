@@ -55,7 +55,13 @@ html,body{{margin:0;background:transparent}}
 
 def main():
     with sync_playwright() as p:
-        b = p.chromium.launch()
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+        try:
+            from ucf.config import chromium_path
+            exe = chromium_path()
+        except Exception:  # noqa - Playwright's own Chromium
+            exe = os.environ.get("HL_CHROMIUM") or None
+        b = p.chromium.launch(executable_path=exe)
         pg = b.new_page(viewport={"width": 370, "height": 190}, device_scale_factor=2)
         pg.set_content(LOGO_HTML)
         pg.wait_for_timeout(400)

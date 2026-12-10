@@ -247,3 +247,17 @@ def load_env():
 def rel(cfg, key):
     p = Path(os.path.expanduser(cfg[key]))
     return p if p.is_absolute() else ROOT / p
+
+
+def chromium_path():
+    """Browser for the HTML graphics: HL_CHROMIUM, else the Edge / Chrome Setup picked when the Chromium download failed
+    (runtime/chromium_path.txt), else None = Playwright's own Chromium."""
+    v = os.environ.get("HL_CHROMIUM")
+    if v:
+        return v
+    f = ROOT / "runtime" / "chromium_path.txt"
+    try:
+        p = f.read_text(encoding="utf-8").strip() if f.is_file() else ""
+    except OSError:
+        p = ""
+    return p if p and Path(p).exists() else None

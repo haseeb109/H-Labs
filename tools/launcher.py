@@ -14,6 +14,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 
+def _chromium():
+    """Edge / Chrome picked by Setup when the Chromium download failed (ucf.config.chromium_path), else None."""
+    try:
+        from ucf.config import chromium_path
+        return chromium_path()
+    except Exception:  # noqa - ucf not importable yet: Playwright's own Chromium
+        return os.environ.get("HL_CHROMIUM") or None
+
+
 def build_run_command(*a, **k):
     """One builder for launcher + Studio (ucf/runspec.py). Imported on use: --ensure-main / --rollback-git must still start
     on a half-updated tree where ucf/ is not there yet."""
@@ -508,7 +517,7 @@ def doctor(pause=True):
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
-            b = p.chromium.launch(executable_path=os.environ.get("HL_CHROMIUM") or None)
+            b = p.chromium.launch(executable_path=_chromium())
             b.close()
         ok("Chromium for graphics launches")
     except Exception as e:

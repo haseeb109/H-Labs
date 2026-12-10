@@ -7,6 +7,7 @@ import html as H
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+from ucf.config import chromium_path as _chp
 
 FONTS = Path(__file__).resolve().parent.parent / "hf" / "fonts"      # overridden by set_fonts()
 LOGO = None
@@ -64,7 +65,7 @@ def _browser():
         from playwright.sync_api import sync_playwright
         _pw["p"] = sync_playwright().start()
         import os
-        _pw["b"] = _pw["p"].chromium.launch(executable_path=os.environ.get("HL_CHROMIUM") or None)   # HL_CHROMIUM: optional Chromium binary
+        _pw["b"] = _pw["p"].chromium.launch(executable_path=_chp())   # HL_CHROMIUM: optional Chromium binary
         atexit.register(close)
     return _pw["b"]
 
