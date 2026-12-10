@@ -3047,6 +3047,35 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t78_jury_stream_last_resort():
+    """Findley jury stream (2026-12-10, v11 mode 60): no call-out in a jury-trial stream, 21 min unclassified, VO 52 words,
+    a 2-word call-out and alternative-title faults stopped the render after 3 brain rounds."""
+    from ucf import v11 as V, validate as VAL
+    segs = [{"start": 5000.0 + i, "end": 5001.0 + i, "text": "the witness may step down"} for i in range(40)]
+    plan = {"cases": [{"id": 1, "status": "used", "in": "1:25:25", "out": "2:04:24"}], "videos": []}
+    notes = VAL.autofix(plan, segs, {"_jury": True, "_judge": "boyd"})
+    assert plan["cases"][0].get("resume") is True and any("jury" in n for n in notes), notes
+    plan2 = {"cases": [{"id": 1, "status": "used", "in": "1:25:25", "out": "2:04:24"}], "videos": []}
+    VAL.autofix(plan2, segs, {"_judge": "boyd"})
+    assert not plan2["cases"][0].get("resume"), "only a JURY stream gets resume by itself"
+    cfg = {"pack": "trial_tales_v11", "v11": {}}
+    vo1 = ("Sentence one has exactly eight words in it. " * 5 + "This last sentence pushes the setup far past the limit.").strip()
+    v = {"n": 1, "vo1": {"text": vo1}, "vo_final": {"text": "Short outro line here for the end of the video today friends ok."},
+         "callouts": [{"tc": "1:52:08", "text": "No way"}, {"tc": "1:53:00", "text": "I am not accepting this"}]}
+    p = {"cases": plan["cases"], "gaps": [{"in": "0:23:49", "out": "1:25:25", "kind": "NON-CASE", "label": "recess"}], "videos": [v]}
+    if not V.on(cfg):
+        cfg = {"style": "trial_tales_v11", "pack": "trial_tales_v11"}
+    notes = V.last_resort(p, segs, dict(cfg, pack="trial_tales_v11"))
+    assert len(v["vo1"]["text"].split()) <= 45 and v["vo1"]["text"].endswith("."), v["vo1"]["text"]
+    assert [x["text"] for x in v["callouts"]] == ["I am not accepting this"] and p["_titles_soft"]
+    V.classify_holes(p, 2 * 3600 + 6 * 60 + 33, notes)
+    assert any(g["in"] == "0:00:00" and g["out"] == "0:23:49" for g in p["gaps"]), p["gaps"]
+    E, W = [], []
+    V.check_titles({"n": 1, "titles": [{"slot": i, "pattern": "x", "text": "t"} for i in range(1, 6)]}, [{"category": "c"}],
+                   None, "Judge Boyd", {"_titles_soft": True}, E, W)
+    assert not any("[slot 2]" in e for e in E) and any("[slot 2]" in x for x in W), (E, W)
+
+
 def t77_key_lookalike_letters():
     """A pasted key with a Cyrillic 'X' (U+0425) crashed the brain call with "'latin-1' codec can't encode character"
     after a 20-minute download (Studio log 2026-12-10). Look-alikes are repaired, a hopeless key gets a plain message."""
@@ -3682,6 +3711,7 @@ def main():
     check(59, "C-04: a ruling is not a new case; quiet Studio on closed tabs", t59_callout_vs_ruling)
     check(76, "Trial Tales v11 style pack", t76_trial_tales_v11)
     check(77, "API key with look-alike letters", t77_key_lookalike_letters)
+    check(78, "jury stream + v11 last-resort repairs", t78_jury_stream_last_resort)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)

@@ -201,6 +201,19 @@ def autofix(plan, segs=None, cfg=None):
             if new != ph:
                 c["phases"] = new
                 notes.append(f"case {c.get('id')}: phases put in time order")
+    if cfg and cfg.get("_jury") and segs is not None:
+        # a jury-trial stream (title says JURY): a used case with no call-out near its IN is the trial continuing
+        rx = J.start_re(cfg)
+        for c in cases:
+            if c.get("status") != "used" or c.get("resume"):
+                continue
+            try:
+                a = parse_tc(c.get("in"))
+            except (AttributeError, TypeError, ValueError):
+                continue
+            if not rx.search(" ".join(x["text"] for x in segs if a - 3 <= x["start"] <= a + 30)):
+                c["resume"] = True
+                notes.append(f"case {c.get('id')}: jury trial (stream title) with no call-out at {c.get('in')} -> resume")
     for v in plan.get("videos") or []:
         if isinstance(v, dict) and v.get("chapters") is None and v.get("case_ids"):
             v["chapters"] = []                             # 2026-12-05: the brain left chapters out -> the script makes them
@@ -597,7 +610,8 @@ def _validate(plan, stream_len, segs=None, cfg=None):
         hk = v.get("hook") or {}
         ha, hb = _tc(hk.get("in"), w + " hook.in", E), _tc(hk.get("out"), w + " hook.out", E)
         if v11:
-            V11.check_video(v, vc, segs, cfg, plan.get("judge_name") or cfg.get("judge_name", ""), E, W)
+            V11.check_video(v, vc, segs, dict(cfg, _titles_soft=bool(plan.get("_titles_soft") or cfg.get("_titles_soft"))),
+                            plan.get("judge_name") or cfg.get("judge_name", ""), E, W)
             hook_len = (hb - ha) if ha is not None and hb is not None else None
         if ha is not None and hb is not None and not v11:
             hook_len = hb - ha

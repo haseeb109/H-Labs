@@ -461,6 +461,10 @@ def stage_info(R):
     from ucf import judges as _JG
     _jid, _how = _JG.resolve(getattr(R.a, "judge", None), R.meta.get("title"))
     R.cfg["_judge"] = _jid or ""
+    # 2026-12-10: "JURY: STATE VS FINDLEY" - a jury trial runs over several streams, so this one may hold no call-out
+    R.cfg["_jury"] = bool(re.search(r"\bjury\b", R.meta.get("title") or "", re.I))
+    if R.cfg["_jury"]:
+        ui("jury trial (stream title): a case that starts without a call-out is taken as a trial continuation")
     if _jid:
         R.cfg["judge_name"] = _JG.JUDGES[_jid]["name"]
         ui(f"judge: {_JG.JUDGES[_jid]['name']} ({_how}) - a case starts at: {_JG.JUDGES[_jid]['example']}")

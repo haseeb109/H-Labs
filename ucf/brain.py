@@ -7,6 +7,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from . import v11 as V11
 from . import validate as VAL
 from .config import api_key, style_path
 from .timeutil import fmt_tc
@@ -482,6 +483,16 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
         # audit 2026-12-05: only the LAST plan goes back (the conversation grew by a full plan every round and a 3 h docket ran
         # past the model's context), and it is the plan WITH the script's fixes, so the brain does not undo them
         msgs = [msgs[0], {"role": "assistant", "content": json.dumps(plan, ensure_ascii=False)}, {"role": "user", "content": fix}]
+    if best and best[1] and V11.on(cfg):
+        # v11: every round failed - mechanical last-resort repairs, then one more check (no extra brain call)
+        lp = json.loads(json.dumps(best[0]))
+        notes = V11.last_resort(lp, segs, cfg)
+        V11.classify_holes(lp, stream_len, notes)
+        e2, w2 = VAL.validate(lp, stream_len, segs, cfg)
+        for n in notes:
+            ui(f"  fixed by the script (last resort): {n}")
+        if len(e2) < len(best[1]):
+            best = (lp, e2, w2)
     if best:
         return best
     return plan, errs or ["the brain gave no plan"], warns

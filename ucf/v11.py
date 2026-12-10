@@ -761,6 +761,17 @@ def _vo_words(name, text, lo, hi, max_s, wps, E, w):
 
 
 def check_titles(v, vc, segs, judge, cfg, E, W):
+    if cfg.get("_titles_soft"):
+        # last resort (see last_resort): faults of the alternative titles warn, slot 1 / the 5-title shape still block
+        E2 = []
+        _check_titles(v, vc, segs, judge, cfg, E2, W)
+        for e in E2:
+            (W if re.search(r"\[slot [2-5]\]", e) else E).append(e + ("  (edit it in titles.txt)" if "[slot" in e else ""))
+        return
+    _check_titles(v, vc, segs, judge, cfg, E, W)
+
+
+def _check_titles(v, vc, segs, judge, cfg, E, W):
     w = f"video {v.get('n', '?')}"
     ts = [t for t in v.get("titles") or [] if isinstance(t, dict)]
     tcfg = conf(cfg).get("titles") or {}
@@ -1159,3 +1170,81 @@ def qc_report_md(sid, rows):
         out += [f"| {k} | {'PASS' if ok else 'FAIL'} | {str(note).replace('|', '/')} |" for k, (ok, note) in gates.items()]
         out.append("")
     return "\n".join(out)
+
+
+# ---------------------------------------------------------------- last resort (after every repair round failed)
+def _trim_vo(text, lo, hi, max_s, wps):
+    """Drop whole sentences from the end until the clip fits; None when that cannot reach lo..hi words."""
+    ss = V.sentences(text or "")
+    while len(ss) > 1:
+        ss = ss[:-1]
+        t = " ".join(ss)
+        n = V.n_words(t)
+        if n < lo:
+            return None
+        if n <= hi and V.est_seconds(t, wps) <= max_s - 0.3:
+            return t
+    return None
+
+
+def last_resort(plan, segs, cfg):
+    """2026-12-10 (Findley jury stream): Hive left 9 small errors after 3 rounds and the whole render stopped.
+    Mechanical repairs only, no new wording: long voice-overs lose their last sentence(s), call-outs outside 3-7 words
+    are dropped, unclassified stream time becomes a NON-CASE gap, and slot 2-5 title faults become warnings (the owner
+    picks the title from titles.txt). -> list of notes."""
+    notes = []
+    if not on(cfg) or not isinstance(plan, dict):
+        return notes
+    wps = cfg.get("wps", 2.6)
+    vv = conf(cfg)
+    s_lo, s_hi = (vv.get("setup_voice") or {}).get("words") or [35, 45]
+    b_lo, b_hi = (vv.get("bridge_voice") or {}).get("words") or [20, 35]
+    o_lo, o_hi = (vv.get("outro") or {}).get("words") or [20, 30]
+    o_max = float((vv.get("outro") or {}).get("max_seconds", 15)) + 0.3
+    for v in plan.get("videos") or []:
+        if not isinstance(v, dict):
+            continue
+        w = f"video {v.get('n', '?')}"
+        slots = [("vo1", v.get("vo1"), s_lo, s_hi, 18.0), ("vo_final", v.get("vo_final"), o_lo, o_hi, o_max)]
+        slots += [(f"bridge after {b.get('after_case_id')}", b, s_lo, s_hi, 18.0) for b in v.get("bridges") or [] if isinstance(b, dict)]
+        slots += [(f"explainer {x.get('tc')}", x, b_lo, b_hi, 18.0) for x in v.get("explainers") or [] if isinstance(x, dict)]
+        for name, obj, lo, hi, mx in slots:
+            if not isinstance(obj, dict):
+                continue
+            t = obj.get("text") or ""
+            n = V.n_words(t)
+            if n > hi or V.est_seconds(t, wps) > mx - 0.3:
+                new = _trim_vo(t, lo, hi, mx, wps)
+                if new:
+                    obj["text"] = new
+                    notes.append(f"{w}: {name} cut to its first sentences ({n} -> {V.n_words(new)} words)")
+        cos = v.get("callouts")
+        if isinstance(cos, list):
+            keep = [x for x in cos if not isinstance(x, dict) or 3 <= len(str(x.get("text") or "").split()) <= 7]
+            if len(keep) != len(cos):
+                notes.append(f"{w}: {len(cos) - len(keep)} call-out(s) outside 3-7 words dropped")
+                v["callouts"] = keep
+    plan["_titles_soft"] = True
+    notes.append("title faults in slots 2-5 are warnings now (pick or edit them in titles.txt)")
+    return notes
+
+
+def classify_holes(plan, stream_len, notes):
+    """Stream time over 3:00 the brain left unclassified -> NON-CASE gap (nothing of it is used)."""
+    spans = []
+    for x in list(plan.get("cases") or []) + list(plan.get("gaps") or []):
+        try:
+            spans.append((parse_tc(x.get("in")), parse_tc(x.get("out"))))
+        except (AttributeError, TypeError, ValueError):
+            continue
+    spans.sort()
+    t, holes = 0.0, []
+    for a, b in spans + [(stream_len, stream_len)]:
+        if a - t > 180:
+            holes.append((t, a))
+        t = max(t, b)
+    for a, b in holes:
+        plan.setdefault("gaps", []).append({"in": fmt_tc(a), "out": fmt_tc(b), "kind": "NON-CASE",
+                                            "label": "unclassified (filled by the script)"})
+        notes.append(f"{fmt_tc(a)}-{fmt_tc(b)} ({fmt_dur(b - a)}) unclassified -> NON-CASE gap")
+    return notes
