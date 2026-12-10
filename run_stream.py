@@ -845,6 +845,15 @@ def stage_plan(R):
         for n in VAL.autofix(R.plan, R.segs, R.cfg):
             ui(f"  fixed by the script: {n}")
         errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
+        if errs and V11.on(R.cfg):
+            # v11 last resort here too: a plan saved by an earlier run is reused as it is (2026-12-10 Findley: the same
+            # 9 errors came back after the update because plan_*.json was loaded, not planned again)
+            _n = V11.last_resort(R.plan, R.segs, R.cfg)
+            V11.classify_holes(R.plan, R.stream_len, _n)
+            for n in _n:
+                ui(f"  fixed by the script (last resort): {n}")
+            errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
+            save_json(R.plan_path, R.plan)
         _hard, _soft = VAL.bundle_soft(errs)
         if _soft and not _hard:
             ui(f"  {len(_soft)} wording rule(s) still broken after every brain round - video kept, listed in the plan report "
