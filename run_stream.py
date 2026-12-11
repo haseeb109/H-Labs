@@ -704,6 +704,26 @@ def stage_scan(R):
 
 
 
+def _sheet_defaults(v):
+    """2026-12-11 Findley: a 38-min v11 video rendered for an hour, then metadata.txt died on KeyError 'title' (v11 writes
+    5 "titles", no "title" / "backup_title"). The sheet fields come from the titles list / empty text instead.
+    Kept in run_stream.py on purpose: ucf/*.py is part of the render-cache fingerprint, this file is not."""
+    ts = [t for t in v.get("titles") or [] if isinstance(t, dict)]
+    txt = [t.get("text") or "" for t in sorted(ts, key=lambda t: (not t.get("primary"), int(t.get("slot") or 9)))]
+    v.setdefault("title", txt[0] if txt else "")
+    v.setdefault("backup_title", next((t for t in txt if t and t != v["title"]), ""))
+    d = v.get("description")
+    v["description"] = d = {"first_line": d} if isinstance(d, str) else (d if isinstance(d, dict) else {})
+    for k in ("first_line", "what_happens", "search_question", "answer", "related_question"):
+        d.setdefault(k, "")
+    v.setdefault("pinned_comment", "")
+    v.setdefault("community_post", "")
+    if not isinstance(v.get("publish"), dict):
+        v["publish"] = {}
+    v["publish"].setdefault("slot", "")
+    v.setdefault("tags", [])
+
+
 def _ai33_preflight(cfg, need):
     """2026-12-11 (Findley): ai33 answered 401 "Unauthorized or not enough credits" only after 10 min of render. The free
     credits call now runs before the render: a wrong key / empty account stops at once with what to do."""
@@ -1146,10 +1166,16 @@ def stage_render(R):
                 ui(f"  thumbnail skipped: {cause(e)} - pick a frame from {folder.name}/thumbnail_candidates by hand")
                 notes.append("thumbnail skipped: " + cause(e))
             tl = res["timeline"]
+            _sheet_defaults(v)
             (folder / "edit_sheet.txt").write_text(sheets.edit_sheet(R.plan, v, tl, res["durs"]), encoding="utf-8")
             _rch = res.get("chapters")                 # documentary styles: chapters from the pieces the renderer made
-            md, chs = sheets.metadata(R.plan, v, tl, R.cfg, R.url, **({"chs": _rch} if _rch is not None else {}))
-            (folder / "metadata.txt").write_text(md, encoding="utf-8")
+            try:                                       # a text sheet never throws away an hour of render
+                md, chs = sheets.metadata(R.plan, v, tl, R.cfg, R.url, **({"chs": _rch} if _rch is not None else {}))
+                (folder / "metadata.txt").write_text(md, encoding="utf-8")
+            except Exception as e:  # noqa
+                ui(f"  metadata.txt skipped: {cause(e)} - the video is fine; titles / description are in the plan")
+                notes.append("metadata.txt skipped: " + cause(e))
+                chs = []
             rn.write_footage_log(folder / "footage_log.csv")
             try:
                 rn.contact_sheet(res["final"], res["rows"], folder / "contact_sheet.jpg")

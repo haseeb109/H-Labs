@@ -3047,6 +3047,21 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t81_v11_sheet_after_render():
+    """Findley 2026-12-11: the 38-min v11 video rendered (1 h), then metadata.txt died on KeyError 'title' - a 60-min v11
+    video has 5 "titles" only. The sheet takes slot 1 / the next title; the fix stays out of the render-cache fingerprint."""
+    import run_stream as RS
+    from ucf import sheets, config
+    v = {"n": 1, "case_ids": [1], "chapters": [],
+         "titles": [{"slot": i, "text": f"Title {i}", "primary": i == 2} for i in range(1, 6)]}
+    RS._sheet_defaults(v)
+    assert v["title"] == "Title 2" and v["backup_title"] == "Title 1", (v["title"], v["backup_title"])
+    md, _c = sheets.metadata({"cases": [{"id": 1, "in": "0:00:10", "out": "0:10:00", "name": "X"}]}, v, {}, config.load(), "u", chs=[])
+    assert "TITLE\nTitle 2" in md
+    src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+    assert "metadata.txt skipped" in src, "a sheet error never fails a rendered video"
+
+
 def t80_v11_broken_leftover_part():
     """Findley 2026-12-11: a part left half-written by a stopped run (no mp4 index) was reused and the render died with
     "cannot read the length of 29_case1_7335.mp4". A broken part is deleted and made again; a good one is kept."""
@@ -3772,6 +3787,7 @@ def main():
     check(78, "jury stream + v11 last-resort repairs", t78_jury_stream_last_resort)
     check(79, "local AI voice when ai33 refuses", t79_local_voice_fallback)
     check(80, "v11: half-written part from a stopped run is made again", t80_v11_broken_leftover_part)
+    check(81, "v11: metadata sheet after the render (titles list only)", t81_v11_sheet_after_render)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)
