@@ -3047,6 +3047,24 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t80_v11_broken_leftover_part():
+    """Findley 2026-12-11: a part left half-written by a stopped run (no mp4 index) was reused and the render died with
+    "cannot read the length of 29_case1_7335.mp4". A broken part is deleted and made again; a good one is kept."""
+    import importlib.util, subprocess as _sp, tempfile
+    spec = importlib.util.spec_from_file_location("rv11", ROOT / "styles" / "trial_tales_v11" / "engine" / "render_v11.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    with tempfile.TemporaryDirectory() as td:
+        good, bad = Path(td) / "good.mp4", Path(td) / "bad.mp4"
+        _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "color=c=black:s=64x64:d=1", "-c:v", "libx264",
+                 "-movflags", "+faststart", str(good)], check=True)
+        data = good.read_bytes()
+        mdat = data.find(b"mdat")
+        bad.write_bytes(data[:max(2000, len(data) // 2)] if mdat < 0 else data[mdat - 4:])   # no moov: like a killed encode
+        assert m.V11Renderer._need(good) is False and good.exists()
+        assert m.V11Renderer._need(bad) is True and not bad.exists()
+        assert m.V11Renderer._need(Path(td) / "missing.mp4") is True
+
+
 def t79_local_voice_fallback():
     """Owner 2026-12-11: ai33 refused the key -> "local ai voice laptop par hi". Piper (offline) is a TTS provider, the
     ai33 check before the render switches the run to it instead of stopping, the model URL is right."""
@@ -3753,6 +3771,7 @@ def main():
     check(77, "API key with look-alike letters", t77_key_lookalike_letters)
     check(78, "jury stream + v11 last-resort repairs", t78_jury_stream_last_resort)
     check(79, "local AI voice when ai33 refuses", t79_local_voice_fallback)
+    check(80, "v11: half-written part from a stopped run is made again", t80_v11_broken_leftover_part)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)

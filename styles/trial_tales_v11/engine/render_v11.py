@@ -239,6 +239,21 @@ class V11Renderer(OVRenderer):
         return out
 
     # ------------------------------------------------------------------ one staged piece of court footage
+    @staticmethod
+    def _need(p):
+        """True when part `p` must be (re)made. A part left by a run that was stopped mid-encode has no index and cannot be
+        read (2026-12-11 Findley: "cannot read the length of 29_case1_7335.mp4") - it is deleted and made again."""
+        p = Path(p)
+        if not p.exists():
+            return True
+        try:
+            if p.stat().st_size > 1000 and probe_dur(p) > 0.05:
+                return False
+        except (OSError, RuntimeError):
+            pass
+        p.unlink(missing_ok=True)
+        return True
+
     def stage(self, sname, a, b, out, cues=(), zooms=(), rings=(), watermark=True, music_at=None, whoosh=True,
               hook=False, prog_ui=None):
         """Court footage [a, b) of source `sname`, cut into shots (Zoom layout runs x split windows), each one encode.
@@ -261,7 +276,7 @@ class V11Renderer(OVRenderer):
         fs = self.face_samples(path, a, b) if any(sh[5] == "split" for sh in shots) else []
         for k, (s0, s1, lay, tpl, act, mode, jt, dt) in enumerate(shots):
             f = out if len(shots) == 1 else Path(str(out).replace(".mp4", f"_s{k}.mp4"))
-            if not f.exists():
+            if self._need(f):
                 near = [x for t, ff in fs if s0 - 2 <= t <= s1 + 2 for x in ff]
                 tiles = self.shot_tiles(tpl, act, mode, jt, dt, near)
                 self._compose(path, a, s0, s1, tiles, cues, zooms, rings, watermark, f, music_at=music_at, whoosh=whoosh, d_total=d)
@@ -586,7 +601,7 @@ class V11Renderer(OVRenderer):
 
         # ---- 1. logo sting (<= 3 s, no title card)
         p = work / "00_sting.mp4"
-        if not p.exists():
+        if self._need(p):
             self.ov_sting(p, 3.0)
         seg("sting", p)
         stats["sting_seconds"] = probe_dur(p)
@@ -597,7 +612,7 @@ class V11Renderer(OVRenderer):
         hk = video.get("hook") or {}
         ha, hb = parse_tc(hk["in"]), parse_tc(hk["out"])
         p = work / "01_hook.mp4"
-        if not p.exists():
+        if self._need(p):
             ui("  hook...")
             png, w, h = G.text_box(hk.get("headline") or "", (V11.trim_phrase(hk.get("headline") or "")[1] or ""),
                                    self.gdir / f"hook_{video['n']}.png", look=self.look)
@@ -642,7 +657,7 @@ class V11Renderer(OVRenderer):
             a_in = parse_tc(c["in"])
             for q, w in enumerate(setup_clips[i]):
                 p = work / f"{k:02d}_setup{cid}_{q}.mp4"
-                if not p.exists():
+                if self._need(p):
                     ui(f"  setup voice + case card: case {cid}")
                     self.vo_over(sname, a_in, w, p, layers=[{"png": card, "s": 0.0}], music_at=music_t[0])
                 seg("setup", p, case_id=cid, src=sname, a=a_in, b=a_in + probe_dur(p), text=setup_txt[i] if q == 0 else "")
@@ -681,7 +696,7 @@ class V11Renderer(OVRenderer):
                     _k, tc, cl, tx = pc
                     for q, w in enumerate(cl):
                         p = work / f"{k:02d}_expl{cid}_{int(tc)}_{q}.mp4"
-                        if not p.exists():
+                        if self._need(p):
                             ui(f"  explainer voice at {fmt_tc(tc, False)}")
                             kick = G.kicker("What you need to know", self.gdir / "kicker.png")
                             self.vo_over(sname, tc, w, p, layers=[{"png": kick, "s": 0.2}], music_at=music_t[0])
@@ -696,7 +711,7 @@ class V11Renderer(OVRenderer):
                     stats["overlay_report"][key] += rep[key]
                 stats["max_static"] = max(stats["max_static"], rep["max_static"])
                 stats["max_silence"] = max(stats["max_silence"], self._max_silence(env, pa, pb, oe))
-                if not p.exists():
+                if self._need(p):
                     ui(f"  case {cid}: {fmt_dur(pb - pa)} ({len(cues)} text, {len(zooms)} push-ins)")
                     self.stage(sname, pa, pb, p, cues=cues, zooms=zooms, rings=rings, watermark=True)
                 seg("case", p, case_id=cid, src=sname, a=pa, b=pb)
@@ -704,7 +719,7 @@ class V11Renderer(OVRenderer):
             # ---- logo wipe between cases
             if i < len(vc) - 1:
                 p = work / f"{k:02d}_wipe{cid}.mp4"
-                if not p.exists():
+                if self._need(p):
                     self.card_still(G.wipe_panel(self.logo_png, self.gdir / "wipe.png"), WIPE_S, p, whoosh=True, slide=True)
                 seg("wipe", p)
                 k += 1
@@ -724,7 +739,7 @@ class V11Renderer(OVRenderer):
         for q, w in enumerate(outro_clips):
             p = work / f"{k:02d}_outro_{q}.mp4"
             dur_ = probe_dur(w) / tempo + cfg["vo_lead"] + cfg["vo_tail"]
-            if not p.exists():
+            if self._need(p):
                 ui("  outro voice...")
                 self.vo_over(srcname(last), max(parse_tc(last["in"]), lo - dur_ - 1.0), w, p, music_at=music_t[0], tempo=tempo)
             seg("vo_final", p, case_id=last["id"], src=srcname(last), a=lo - dur_, b=lo,
@@ -732,7 +747,7 @@ class V11Renderer(OVRenderer):
             k += 1
         # ---- 8. end screen (20 s)
         p = work / f"{k:02d}_end.mp4"
-        if not p.exists():
+        if self._need(p):
             self.card_still(G.end_screen(self.logo_png, self.gdir / "end.png"), float(self.v.get("end_screen_seconds", END_S)), p,
                             music_at=music_t[0], fade_out=True)
         seg("end", p)
