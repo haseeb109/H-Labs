@@ -3047,6 +3047,26 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t82_courtroom_camera_not_a_grid():
+    """Findley jury trial 2026-12-11: a full courtroom camera frame scored as a 4-tile Zoom grid (that template covers the
+    whole frame), the render blew up its top-left quarter - floor and ceiling, nobody in frame. 4-up needs tile seams now."""
+    import numpy as np
+    from ucf import ov_layout as L
+    rng = np.random.default_rng(7)
+    yy, xx = np.mgrid[0:720, 0:1280]
+    cam = np.stack([60 + 60 * np.sin(xx / 200) + 40 * yy / 720, 70 + 50 * np.cos(yy / 150), 80 + 30 * np.sin((xx + yy) / 300)], -1)
+    cam = np.clip(cam + rng.normal(0, 6, cam.shape), 0, 255).astype(np.uint8)
+    assert L.classify(cam)[1] == "1", L.classify(cam)
+    g = np.zeros((720, 1280, 3), np.uint8)
+    for i, (x, y) in enumerate([(0, 0), (640, 0), (0, 360), (640, 360)]):
+        g[y:y + 360, x:x + 640] = np.clip(np.array([(150, 120, 100), (90, 140, 170), (200, 200, 80), (60, 50, 90)][i])
+                                          + rng.normal(0, 10, (360, 640, 3)), 0, 255)
+    g[:, 637:643] = 5
+    g[357:363, :] = 5
+    assert L.classify(g)[1] == "4", L.classify(g)
+    assert L.CLASSIFY_VERSION in L.sample.__code__.co_names or "CLASSIFY_VERSION" in L.sample.__code__.co_names
+
+
 def t81_v11_sheet_after_render():
     """Findley 2026-12-11: the 38-min v11 video rendered (1 h), then metadata.txt died on KeyError 'title' - a 60-min v11
     video has 5 "titles" only. The sheet takes slot 1 / the next title; the fix stays out of the render-cache fingerprint."""
@@ -3788,6 +3808,7 @@ def main():
     check(79, "local AI voice when ai33 refuses", t79_local_voice_fallback)
     check(80, "v11: half-written part from a stopped run is made again", t80_v11_broken_leftover_part)
     check(81, "v11: metadata sheet after the render (titles list only)", t81_v11_sheet_after_render)
+    check(82, "courtroom camera is not a 4-tile Zoom grid", t82_courtroom_camera_not_a_grid)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)

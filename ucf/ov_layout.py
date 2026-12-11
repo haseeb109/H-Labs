@@ -21,9 +21,25 @@ TEMPLATES = {
     "4":  [(0, 0, 640, 360), (640, 0, 640, 360), (0, 360, 640, 360), (640, 360, 640, 360)],
 }
 DEFAULT_ACTIVE = {"1": 0, "2": 1, "3": 2, "4": 0}
+CLASSIFY_VERSION = "v2"     # 2026-12-11: 4-up grid needs tile seams
 SAMPLE_EVERY = 2.0          # seconds between probe frames
 MIN_LAYOUT_RUN = 4.0
 MIN_ACTIVE_RUN = 7.0        # the big tile never changes faster than this (calm for a 40-60 audience)
+
+
+def _grid_seams(lum):
+    """True when the frame shows Zoom gallery seams near x=640 and y=360: a dark gap line or a sharp straight edge along
+    the whole line, far stronger than the image's normal pixel-to-pixel change. Searched +-12 px (gaps are not exact)."""
+    cols = [float(np.abs(lum[:, x + 3] - lum[:, x]).mean()) for x in (160, 400, 880, 1120)]
+    rows = [float(np.abs(lum[y + 3, :] - lum[y, :]).mean()) for y in (90, 250, 470, 630)]
+    cref, rref = float(np.median(cols)), float(np.median(rows))
+    dcol = (lum < 14).mean(axis=0)
+    drow = (lum < 14).mean(axis=1)
+    v = bool((dcol[628:653] > 0.6).any()) or any(
+        float(np.abs(lum[:, x + 3] - lum[:, x]).mean()) > max(8.0, 2.5 * cref) for x in range(628, 650))
+    h = bool((drow[348:373] > 0.6).any()) or any(
+        float(np.abs(lum[y + 3, :] - lum[y, :]).mean()) > max(8.0, 2.5 * rref) for y in range(348, 370))
+    return v and h
 
 
 def classify(rgb):
@@ -39,6 +55,11 @@ def classify(rgb):
             fills.append(lit[y:y + h, x:x + w].mean())
         outside = lit[~m].mean() if (~m).any() else 0.0
         sc = float(np.mean(fills)) - 2.5 * outside
+        if name == "4" and not _grid_seams(lum):
+            # 2026-12-11 Findley jury trial: the 4-up grid covers the WHOLE frame, so one full courtroom camera scored as
+            # four tiles and the renderer blew up its top-left quarter (floor / ceiling, nobody in frame). A real gallery
+            # has straight tile seams through the middle; without them it is one picture.
+            sc -= 1.0
         if name == "1":
             sc -= 0.12              # a lone full-frame tile only wins when nothing else fits
         if best is None or sc > best[0]:
@@ -66,7 +87,7 @@ def classify(rgb):
 
 def sample(path, a, b, cache=None):
     """Decode one frame every SAMPLE_EVERY s of [a, b) -> list of (t, layout, template, active)."""
-    key = f"{path}|{a:.1f}|{b:.1f}"
+    key = f"{CLASSIFY_VERSION}|{path}|{a:.1f}|{b:.1f}"     # a classifier change re-measures (old answers were wrong)
     if cache is not None and key in cache:
         return [tuple(x) for x in cache[key]]
     d = b - a
