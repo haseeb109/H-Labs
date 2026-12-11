@@ -3074,6 +3074,17 @@ def t78_jury_stream_last_resort():
     V.check_titles({"n": 1, "titles": [{"slot": i, "pattern": "x", "text": "t"} for i in range(1, 6)]}, [{"category": "c"}],
                    None, "Judge Boyd", {"_titles_soft": True}, E, W)
     assert not any("[slot 2]" in e for e in E) and any("[slot 2]" in x for x in W), (E, W)
+    import subprocess as _sp, run_stream as RS
+    from unittest import mock
+    fake = lambda out: mock.patch.object(_sp, "run", return_value=_sp.CompletedProcess([], 1, out, ""))
+    with fake('HTTP 401: {"success":false,"message":"Unauthorized or not enough credits"}'):
+        try:
+            RS._ai33_preflight({"ai33_script": "tools/ai33_tts.py"}, 343)
+            raise AssertionError("ai33 401 must stop before the render")
+        except SystemExit as e:
+            assert "menu 4" in str(e) and "credits" in str(e), e
+    with fake('{"credits": 50000}'):
+        RS._ai33_preflight({"ai33_script": "tools/ai33_tts.py"}, 343)
     src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
     assert "fixed by the script (last resort)" in src, "a plan saved by an earlier run gets the last resort too"
 

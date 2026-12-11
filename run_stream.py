@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -703,6 +704,32 @@ def stage_scan(R):
 
 
 
+def _ai33_preflight(cfg, need):
+    """2026-12-11 (Findley): ai33 answered 401 "Unauthorized or not enough credits" only after 10 min of render. The free
+    credits call now runs before the render: a wrong key / empty account stops at once with what to do."""
+    script = Path(os.path.expanduser(cfg.get("ai33_script") or "tools/ai33_tts.py"))
+    script = script if script.is_absolute() else config.ROOT / script
+    if not script.exists():
+        return
+    try:
+        r = subprocess.run([sys.executable, str(script), "credits"], capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.SubprocessError) as e:
+        return ui(f"  ai33 credits check skipped ({e.__class__.__name__}) - the render tries the voice anyway")
+    out = ((r.stdout or "") + (r.stderr or "")).strip()
+    if "HTTP 401" in out or "HTTP 403" in out or "AI33_API_KEY" in out:
+        sys.exit("STOP: the AI voice (ai33) refused the key: " + out.splitlines()[-1][:200] + "\n"
+                 "  -> ai33 key wrong OR no credits left. Check your balance on the ai33 website (top up if 0), "
+                 "copy the key again and save it with menu 4 (or Studio > Settings), then run again.")
+    try:
+        left = json.loads(out.splitlines()[-1]).get("credits")
+    except (ValueError, IndexError, AttributeError):
+        left = None
+    if isinstance(left, (int, float)):
+        ui(f"  ai33 credits left: {left:,}  (this run needs about {need:,} characters)")
+        if left < need:
+            sys.exit(f"STOP: ai33 has {left:,} credits left, this run needs about {need:,} - top up on the ai33 website, then run again.")
+
+
 def stage_plan(R):
     """The brain's plan (or a saved one), validation, plan report, contact sheet, carry-forward."""
     # ---------------- plan ----------------
@@ -991,6 +1018,8 @@ def stage_render(R):
     if need > R.cfg["tts_confirm_chars"] and not R.a.confirm_tts:
         sys.exit(f"STOP: {need} characters of TTS is over the {R.cfg['tts_confirm_chars']} limit. "
                  f"Confirm with Sardar in chat, then rerun with --confirm-tts.")
+    if need > 0 and (R.cfg.get("tts_order") or ["ai33"])[0] == "ai33":
+        _ai33_preflight(R.cfg, need)
     stamp = f"{R.upload[:4]}-{R.upload[4:6]}-{R.upload[6:8]}" if len(R.upload) == 8 else R.upload
     # one folder per stream AND style / mode (2026-11-25: six documentary styles of one stream wrote into the same folder,
     # each video.mp4 replaced the last one and every job showed the same video)
