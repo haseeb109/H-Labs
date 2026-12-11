@@ -109,6 +109,8 @@ DEFAULTS = {
     "reuse_guard": True,                   # warn when a case was already rendered on another style
     # --- voice ---
     "tts_order": ["ai33", "voicestudio", "say"],
+    "piper_voice": "en_US-ryan-high",          # local AI voice (ucf/tts.py _piper) when ai33 cannot be used
+    "voice_local_fallback": True,              # ai33 refuses the key / no credits -> render with the local voice
     "ai33_voice": "elevenlabs_nPczCjzI2devNBz1zQrb",      # Brian (deep). Andres documentary: elevenlabs_z9ihBMCAnrOeGUbPDiwi
     "ai33_script": "tools/ai33_tts.py",                 # bundled copy of your UMF ai33.pro helper (reads ~/.config/umf/ai33.env)
     "voicestudio_url": "http://127.0.0.1:3900/v1/audio/speech",

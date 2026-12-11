@@ -12,6 +12,7 @@ dependencies = [
     "faster-whisper",
     "playwright",
     "mediapipe",
+    "piper-tts",               # local AI voice (offline, CPU) when ai33 is not usable - tools: ucf/tts.py _piper
     "pypdfium2",               # case documents: PDF page -> image + text positions (highlight / redaction)
 ]
 

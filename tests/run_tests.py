@@ -3047,6 +3047,33 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t79_local_voice_fallback():
+    """Owner 2026-12-11: ai33 refused the key -> "local ai voice laptop par hi". Piper (offline) is a TTS provider, the
+    ai33 check before the render switches the run to it instead of stopping, the model URL is right."""
+    import subprocess as _sp, tempfile, wave, run_stream as RS
+    from unittest import mock
+    from ucf import tts as T
+    assert T.PIPER_URL.format(lang="en", loc="en_US", name="ryan", q="high", voice="en_US-ryan-high", ext=".onnx") == \
+        "https://huggingface.co/rhasspy/piper-voices/resolve/main/en/en_US/ryan/high/en_US-ryan-high.onnx"
+    cfg = {"ai33_script": "tools/ai33_tts.py", "tts_order": ["ai33", "voicestudio", "say"]}
+    with mock.patch.object(_sp, "run", return_value=_sp.CompletedProcess([], 1, "HTTP 401: Unauthorized or not enough credits", "")), \
+            mock.patch.object(T, "piper_ok", return_value=True):
+        RS._ai33_preflight(cfg, 343)
+    assert cfg["tts_order"][:2] == ["piper", "sapi"] and "ai33" not in cfg["tts_order"], cfg["tts_order"]
+
+    class FakeVoice:
+        def synthesize_wav(self, text, wf, syn_config=None):
+            wf.setnchannels(1); wf.setsampwidth(2); wf.setframerate(22050); wf.writeframes(b"\0\0" * 22050)
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        T._PIPER["voice"] = FakeVoice()
+        try:
+            out = T._synth_once("A short local voice line.", td, dict(cfg, tts_order=["piper"]))
+        finally:
+            T._PIPER.pop("voice", None)
+        assert out.exists() and 0.9 < T.dur(out) < 1.1, out
+
+
 def t78_jury_stream_last_resort():
     """Findley jury stream (2026-12-10, v11 mode 60): no call-out in a jury-trial stream, 21 min unclassified, VO 52 words,
     a 2-word call-out and alternative-title faults stopped the render after 3 brain rounds."""
@@ -3079,7 +3106,7 @@ def t78_jury_stream_last_resort():
     fake = lambda out: mock.patch.object(_sp, "run", return_value=_sp.CompletedProcess([], 1, out, ""))
     with fake('HTTP 401: {"success":false,"message":"Unauthorized or not enough credits"}'):
         try:
-            RS._ai33_preflight({"ai33_script": "tools/ai33_tts.py"}, 343)
+            RS._ai33_preflight({"ai33_script": "tools/ai33_tts.py", "voice_local_fallback": False}, 343)
             raise AssertionError("ai33 401 must stop before the render")
         except SystemExit as e:
             assert "menu 4" in str(e) and "credits" in str(e), e
@@ -3725,6 +3752,7 @@ def main():
     check(76, "Trial Tales v11 style pack", t76_trial_tales_v11)
     check(77, "API key with look-alike letters", t77_key_lookalike_letters)
     check(78, "jury stream + v11 last-resort repairs", t78_jury_stream_last_resort)
+    check(79, "local AI voice when ai33 refuses", t79_local_voice_fallback)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)

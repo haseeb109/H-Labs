@@ -707,6 +707,7 @@ def stage_scan(R):
 def _ai33_preflight(cfg, need):
     """2026-12-11 (Findley): ai33 answered 401 "Unauthorized or not enough credits" only after 10 min of render. The free
     credits call now runs before the render: a wrong key / empty account stops at once with what to do."""
+    from ucf import tts as _T
     script = Path(os.path.expanduser(cfg.get("ai33_script") or "tools/ai33_tts.py"))
     script = script if script.is_absolute() else config.ROOT / script
     if not script.exists():
@@ -716,7 +717,15 @@ def _ai33_preflight(cfg, need):
     except (OSError, subprocess.SubprocessError) as e:
         return ui(f"  ai33 credits check skipped ({e.__class__.__name__}) - the render tries the voice anyway")
     out = ((r.stdout or "") + (r.stderr or "")).strip()
-    if "HTTP 401" in out or "HTTP 403" in out or "AI33_API_KEY" in out:
+    bad = "HTTP 401" in out or "HTTP 403" in out or "AI33_API_KEY" in out
+    if bad and cfg.get("voice_local_fallback", True) and (_T.piper_ok() or os.name == "nt"):
+        # 2026-12-11 owner: "abhi ke liye local ai voice laptop par hi" - render with the offline voice instead of stopping
+        cfg["tts_order"] = _T.LOCAL_ORDER + [x for x in cfg.get("tts_order") or [] if x not in ("ai33", *_T.LOCAL_ORDER)]
+        ui("  WARNING: ai33 refused the key (" + out.splitlines()[-1][:120] + ")")
+        ui(f"  -> this run uses the LOCAL AI voice on this PC (Piper {cfg.get('piper_voice', 'en_US-ryan-high')}"
+           f"{', Windows voice as backup' if os.name == 'nt' else ''}). Fix ai33 (menu 4 / credits) for the ai33 voice.")
+        return
+    if bad:
         sys.exit("STOP: the AI voice (ai33) refused the key: " + out.splitlines()[-1][:200] + "\n"
                  "  -> ai33 key wrong OR no credits left. Check your balance on the ai33 website (top up if 0), "
                  "copy the key again and save it with menu 4 (or Studio > Settings), then run again.")

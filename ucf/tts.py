@@ -70,7 +70,77 @@ def _dummy(text, out_wav, cfg, tmp):
                     "-af", "volume=0.05", "-ac", "2", str(out_wav)], check=True)
 
 
-PROVIDERS = {"ai33": _ai33, "voicestudio": _voicestudio, "say": _say, "dummy": _dummy}
+# ---- local AI voice (2026-12-11): Piper, offline neural TTS on the CPU - used when ai33 refuses the key / has no credits.
+# The voice model (~60-110 MB) is downloaded once into models/piper/ (config "piper_voice", e.g. en_US-ryan-high).
+PIPER_URL = "https://huggingface.co/rhasspy/piper-voices/resolve/main/{lang}/{loc}/{name}/{q}/{voice}{ext}"
+_PIPER = {}
+
+
+def piper_model(cfg, download=True):
+    """-> path of the .onnx voice, downloaded on first use."""
+    voice = cfg.get("piper_voice") or "en_US-ryan-high"
+    d = Path(__file__).resolve().parent.parent / "models" / "piper"
+    onnx = d / f"{voice}.onnx"
+    if onnx.exists() and (d / f"{voice}.onnx.json").exists():
+        return onnx
+    if not download:
+        return None
+    loc, name, q = voice.split("-", 2)
+    d.mkdir(parents=True, exist_ok=True)
+    for ext in (".onnx.json", ".onnx"):
+        url = PIPER_URL.format(lang=loc.split("_")[0], loc=loc, name=name, q=q, voice=voice, ext=ext)
+        print(f"  local voice: downloading {voice}{ext} (one time)...", flush=True)
+        part = d / f"{voice}{ext}.part"
+        with urllib.request.urlopen(url, timeout=120) as r, open(part, "wb") as f:
+            shutil.copyfileobj(r, f, 1 << 20)
+        os.replace(part, d / f"{voice}{ext}")
+    return onnx
+
+
+def piper_ok():
+    try:
+        import importlib.util
+        return importlib.util.find_spec("piper") is not None
+    except (ImportError, ValueError):
+        return False
+
+
+def _piper(text, out_wav, cfg, tmp):
+    import threading
+    import wave
+    try:
+        from piper import PiperVoice
+    except ImportError:
+        raise RuntimeError("piper-tts not installed (menu 8 / Setup installs it)") from None
+    with _PIPER.setdefault("lock", threading.Lock()):
+        if "voice" not in _PIPER:
+            _PIPER["voice"] = PiperVoice.load(str(piper_model(cfg)))
+        raw = tmp / "piper.wav"
+        with wave.open(str(raw), "wb") as wf:
+            syn = None
+            if cfg.get("piper_length_scale"):
+                from piper import SynthesisConfig
+                syn = SynthesisConfig(length_scale=float(cfg["piper_length_scale"]))
+            _PIPER["voice"].synthesize_wav(text, wf, syn_config=syn)
+    _to_wav(raw, out_wav)
+
+
+def _sapi(text, out_wav, cfg, tmp):
+    """Windows' own voice (System.Speech) - last local backup, plainer than Piper."""
+    if os.name != "nt":
+        raise RuntimeError("Windows voice only on Windows")
+    txt = tmp / "vo.txt"
+    txt.write_text(text, encoding="utf-8")
+    raw = tmp / "sapi.wav"
+    ps = ("Add-Type -AssemblyName System.Speech; $s = New-Object System.Speech.Synthesis.SpeechSynthesizer; "
+          "try { $s.SelectVoiceByHints([System.Speech.Synthesis.VoiceGender]::Male) } catch {}; $s.Rate = 0; "
+          f"$s.SetOutputToWaveFile('{raw}'); $s.Speak([IO.File]::ReadAllText('{txt}')); $s.Dispose()")
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], check=True, capture_output=True, timeout=300)
+    _to_wav(raw, out_wav)
+
+
+LOCAL_ORDER = ["piper", "sapi"]
+PROVIDERS = {"ai33": _ai33, "voicestudio": _voicestudio, "say": _say, "dummy": _dummy, "piper": _piper, "sapi": _sapi}
 
 
 def synth(text, cache_dir, cfg):
