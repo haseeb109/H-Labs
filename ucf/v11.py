@@ -894,7 +894,9 @@ def check_video(v, vc, segs, cfg, judge, E, W):
     tw = [x for x in re.findall(r"[A-Za-z0-9$'!?.-]+", tx) if re.search(r"[A-Za-z0-9]", x)]
     lo_, hi_ = (vv.get("thumbnail") or {}).get("words") or [3, 4]
     if not (lo_ <= len(tw) <= hi_) or "\n" in tx:
-        E.append(f"{w}: thumbnail text must be ONE line of {lo_}-{hi_} words, got {len(tw)}: {tx!r}")
+        # last resort (cfg _titles_soft): a short thumbnail line ('7 YEARS') still renders - a warning to edit, not a stop
+        (W if cfg.get("_titles_soft") and tw and "\n" not in tx else E).append(
+            f"{w}: thumbnail text must be ONE line of {lo_}-{hi_} words, got {len(tw)}: {tx!r}")
     gold = (th.get("gold_word") or "").strip().strip(".,!?\"'").lower()
     if not gold or gold not in [x.lower().strip(".,!?\"'") for x in tw]:
         E.append(f"{w}: gold_word must be exactly one word from the thumbnail text")
@@ -976,6 +978,15 @@ def fix_video(v, vc, segs, cfg, env=None):
     v["titles"] = sorted(ts, key=lambda t: t["slot"])
     th = v.get("thumbnail") if isinstance(v.get("thumbnail"), dict) else {}
     th["placement"] = "top"
+    wa, wb = _sec(th.get("window_in")), _sec(th.get("window_out"))
+    if wa is None or wb is None or not any(parse_tc(c["in"]) <= wa and wb <= parse_tc(c["out"]) + 1 for c in vc):
+        # 2026-12-14 (0oG8RyxtKTc): cleaning shortened the case and the brain's window fell outside -> the seconds
+        # just before the lead case's ruling (the face at the moment of the outcome), inside the case
+        la, lb = parse_tc(lead["in"]), parse_tc(lead["out"])
+        r = _sec(lead.get("ruling_tc"))
+        r = r if r is not None and la + 8 <= r <= lb else max(la + 8, lb - 5)
+        th["window_in"], th["window_out"] = tc_down(max(la, r - 6)), tc_down(min(lb, r + 2))
+        notes.append(f"thumbnail window set by the script to {th['window_in']}-{th['window_out']}")
     if th.get("text"):
         th["text"] = re.sub(r"\s+", " ", str(th["text"]).replace("\n", " ")).strip()
     v["thumbnail"] = th
@@ -1036,14 +1047,24 @@ def fix_video(v, vc, segs, cfg, env=None):
             notes.append(f"{n_add} chapter(s) added by the script")
     except Exception:  # noqa - the validator reports the count; the brain repairs it
         pass
-    chs, seen_t = [], []
+    # play order = the order of the cases in the video (v11 alternates categories, so not stream time - 0oG8RyxtKTc
+    # "chapters must be in play order"), then time inside a case; the first chapter sits on the lead case's IN
+    order = {c["id"]: i for i, c in enumerate(vc)}
+
+    def owner(t):
+        c = next((c for c in vc if parse_tc(c["in"]) - 1.0 <= t <= parse_tc(c["out"]) + 1.0), None)
+        return order[c["id"]] if c else len(vc)
+    chs, last = [], None
     for ch in sorted((x for x in v.get("chapters") or [] if isinstance(x, dict) and _sec(x.get("tc")) is not None),
-                     key=lambda x: _sec(x["tc"])):
+                     key=lambda x: (owner(_sec(x["tc"])), _sec(x["tc"]))):
         t = _sec(ch["tc"])
-        if seen_t and t - seen_t[-1] < 10:
+        if last is not None and owner(t) == last[0] and t - last[1] < 10:
             continue
         chs.append(ch)
-        seen_t.append(t)
+        last = (owner(t), t)
+    if chs and owner(_sec(chs[0]["tc"])) == 0 and abs(_sec(chs[0]["tc"]) - first_in) > 1.0:
+        chs[0]["tc"] = lead["in"]
+        notes.append(f"first chapter moved to the lead case's IN {lead['in']}")
     v["chapters"] = chs
     return notes
 
@@ -1218,24 +1239,120 @@ def last_resort(plan, segs, cfg):
                 if new:
                     obj["text"] = new
                     notes.append(f"{w}: {name} cut to its first sentences ({n} -> {V.n_words(new)} words)")
+        ovs = v.get("overlays")
+        if isinstance(ovs, list):
+            keep = [o for o in ovs if not isinstance(o, dict) or o.get("kind", "fact") != "fact"
+                    or 4 <= len(str(o.get("text") or "").split()) <= 8]
+            if len(keep) != len(ovs):
+                notes.append(f"{w}: {len(ovs) - len(keep)} context overlay(s) outside 4-8 words dropped")
+                v["overlays"] = keep
         cos = v.get("callouts")
         if isinstance(cos, list):
             keep = [x for x in cos if not isinstance(x, dict) or 3 <= len(str(x.get("text") or "").split()) <= 7]
             if len(keep) != len(cos):
                 notes.append(f"{w}: {len(cos) - len(keep)} call-out(s) outside 3-7 words dropped")
                 v["callouts"] = keep
+    snap_callouts(plan, segs, cfg, notes)
     plan["_titles_soft"] = True
-    notes.append("title faults in slots 2-5 are warnings now (pick or edit them in titles.txt)")
+    notes.append("title faults in slots 2-5 / a short thumbnail line are warnings now (edit them in titles.txt)")
+    return notes
+
+
+def snap_callouts(plan, segs, cfg, notes):
+    """A used case whose IN has no call-out within 30 s: moved to the nearest call-out line within 3 min, when that line
+    is not inside another case (0oG8RyxtKTc: Israel Gonzalez planned at a round 0:25:00)."""
+    from . import judges as J
+    if not segs:
+        return notes
+    rx = J.start_re(cfg)
+    cases = [c for c in plan.get("cases") or [] if isinstance(c, dict)]
+    for c in cases:
+        if c.get("status") != "used" or c.get("resume"):
+            continue
+        try:
+            a, b = parse_tc(c["in"]), parse_tc(c["out"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if any(a - 3 <= x["start"] <= a + 30 and rx.search(x["text"]) for x in segs):
+            continue
+        others = [(parse_tc(o["in"]), parse_tc(o["out"])) for o in cases if o is not c and o.get("status") == "used"]
+        cand = [x["start"] for x in segs if a - 180 <= x["start"] <= min(a + 180, b - 120) and rx.search(x["text"])
+                and not any(oa <= x["start"] < ob for oa, ob in others)]
+        if cand:
+            t = min(cand, key=lambda t: abs(t - a))
+            c["in"] = tc_down(max(0.0, t - 0.5))
+            notes.append(f"case {c.get('id')}: IN moved to the judge's call-out at {c['in']}")
+    return notes
+
+
+def post_clean(plan, stream_len, segs, cfg):
+    """After the v11 cleaning (cases end at the outcome + 2.5 s, dead air cut): stream time the cleaning freed becomes a
+    NON-CASE gap, a ruling_tc left outside its shortened case moves onto the last outcome line, and a video far under the
+    mode's runtime floor is set aside instead of making a 4-minute "60 min" video. -> notes"""
+    notes = []
+    for c in plan.get("cases") or []:
+        if not isinstance(c, dict) or c.get("status") not in ("used", "carried") or c.get("ruling_deferred"):
+            continue
+        try:
+            a, b = parse_tc(c["in"]), parse_tc(c["out"])
+            r = parse_tc(c["ruling_tc"]) if c.get("ruling_tc") else None
+        except (KeyError, TypeError, ValueError):
+            continue
+        if r is None or not (a <= r <= b + 1):
+            hits = [x["start"] for x in segs or [] if a <= x["start"] <= b and OUTCOME.search(x["text"])]
+            c["ruling_tc"] = tc_down(hits[-1] if hits else max(a, b - 5))
+            notes.append(f"case {c.get('id')}: ruling_tc moved inside the cleaned case to {c['ruling_tc']}")
+    floor = float(cfg.get("runtime_min") or 0)
+    vids = [v for v in plan.get("videos") or [] if isinstance(v, dict)]
+    if floor >= 1200 and len(vids) > 1:
+        # 0oG8RyxtKTc: the brain made a "60 min" video of one 3:57 case. Such a video joins the shortest other video
+        # (its setup voice becomes the bridge into it), else its cases are carried to a later stream.
+        from . import timeline as TL
+        by = {c.get("id"): c for c in plan.get("cases") or [] if isinstance(c, dict)}
+        rmax = float(cfg.get("runtime_max") or floor * 1.4)
+        lens = {id(v): sum(TL.case_len(by[i]) for i in v.get("case_ids") or [] if i in by) for v in vids}
+        for v in sorted(vids, key=lambda v: lens[id(v)]):
+            tot = lens[id(v)]
+            if tot >= 0.4 * floor or v not in plan["videos"]:
+                continue
+            ids = [i for i in v.get("case_ids") or [] if i in by]
+            hosts = [h for h in plan["videos"] if h is not v and len(h.get("case_ids") or []) + len(ids) <= 6
+                     and lens[id(h)] + tot <= rmax]
+            if hosts:
+                h = min(hosts, key=lambda h: lens[id(h)])
+                setup = (v.get("vo1") or {}).get("text") if isinstance(v.get("vo1"), dict) else v.get("vo1")
+                h.setdefault("bridges", []).append({"after_case_id": h["case_ids"][-1], "text": setup or ""})
+                h["bridges"] += [b for b in v.get("bridges") or [] if isinstance(b, dict)]
+                for k in ("chapters", "explainers", "callouts", "overlays", "moments"):
+                    if isinstance(v.get(k), list):
+                        h.setdefault(k, []).extend(v[k])
+                h["case_ids"] = list(h["case_ids"]) + ids
+                lens[id(h)] += tot
+                notes.append(f"video {v.get('n')} ({fmt_dur(tot)}) joined video {h.get('n')} - too short for its own "
+                             f"video in this mode")
+            else:
+                for i in ids:
+                    by[i]["status"] = "carried"
+                    by[i]["carry_reason"] = f"too short for its own video in this mode ({fmt_dur(tot)})"
+                notes.append(f"video {v.get('n')} ({fmt_dur(tot)}) set aside - its case(s) carried to a later stream")
+            plan["videos"].remove(v)
+        for i, v in enumerate(plan["videos"], 1):
+            v["n"] = i
+    classify_holes(plan, stream_len, notes)
     return notes
 
 
 def classify_holes(plan, stream_len, notes):
     """Stream time over 3:00 the brain left unclassified -> NON-CASE gap (nothing of it is used)."""
+    from . import timeline as TL
     spans = []
     for x in list(plan.get("cases") or []) + list(plan.get("gaps") or []):
         try:
+            if isinstance(x, dict) and x.get("_parts"):           # a joined case covers its parts, not the time between
+                spans += [(pa, pb) for pa, pb in TL.case_parts(x)]
+                continue
             spans.append((parse_tc(x.get("in")), parse_tc(x.get("out"))))
-        except (AttributeError, TypeError, ValueError):
+        except (AttributeError, TypeError, ValueError, KeyError):
             continue
     spans.sort()
     t, holes = 0.0, []

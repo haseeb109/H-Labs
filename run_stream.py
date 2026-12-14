@@ -917,7 +917,10 @@ def stage_plan(R):
             errs, warns = [], warns + [f"(accepted - check before upload) {e}" for e in _soft]
     if V11.on(R.cfg):
         R.cfg["_v11_work"] = str(R.work)
-    if V11.on(R.cfg) and R.mode != "all" and isinstance(R.plan.get("videos"), list) and not R.plan.get("_v11_clean"):
+    if V11.on(R.cfg) and R.mode != "all" and isinstance(R.plan.get("videos"), list):
+        # cleaning once per plan (_v11_clean); the script repairs after it run on every start (a plan saved by a failed
+        # run is reused as it is - 2026-12-14 0oG8RyxtKTc)
+        _cleaned_before = bool(R.plan.get("_v11_clean"))
         # Trial Tales v11, 30 / 60 min modes: the same case cleaning as mode all (dead air, outcome + 2.5 s) and the script
         # repairs of every video (hook selector, callout timing, chapters out of cuts) before the final check
         env = None
@@ -929,7 +932,7 @@ def stage_plan(R):
         _cs = sorted([c for c in R.plan.get("cases", []) if isinstance(c, dict)], key=lambda c: parse_tc(c.get("in", "0:00:00")))
         _by = {c.get("id"): c for c in _cs}
         for i, c in enumerate(_cs):
-            if c.get("status") != "used":
+            if c.get("status") != "used" or _cleaned_before:
                 continue
             nxt = parse_tc(_cs[i + 1]["in"]) if i + 1 < len(_cs) else None
             try:
@@ -938,6 +941,8 @@ def stage_plan(R):
             except Exception as e:  # noqa - the case keeps its planned range
                 ui(f"  {c.get('name')}: cleaning skipped ({cause(e)})")
             c.setdefault("v11", {}).update(zip(("score", "breakdown"), V11.score(c)))
+        for n in V11.post_clean(R.plan, R.stream_len, R.segs, R.cfg):
+            ui("  " + n)
         for v in R.plan["videos"]:
             vc = [_by[i] for i in v.get("case_ids") or [] if i in _by]
             if vc:
@@ -945,6 +950,17 @@ def stage_plan(R):
                     ui(f"  video {v.get('n')}: {n}")
         R.plan["_v11_clean"] = True
         errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
+        if errs:
+            # the last-resort repairs once more on the cleaned plan (2026-12-14 0oG8RyxtKTc: 12 errors, most of them
+            # mechanical, several made by the cleaning itself)
+            for n in V11.last_resort(R.plan, R.segs, R.cfg):
+                ui(f"  fixed by the script (last resort): {n}")
+            _by = {c.get("id"): c for c in R.plan.get("cases", []) if isinstance(c, dict)}
+            for v in R.plan["videos"]:
+                vc = [_by[i] for i in v.get("case_ids") or [] if i in _by]
+                if vc:
+                    V11.fix_video(v, vc, R.segs, R.cfg, env)
+            errs, warns = VAL.validate(R.plan, R.stream_len, R.segs, R.cfg)
         _hard, _soft = VAL.bundle_soft(errs)
         if _soft and not _hard:
             errs, warns = [], warns + [f"(accepted - check before upload) {e}" for e in _soft]

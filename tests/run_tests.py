@@ -3047,6 +3047,38 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t83_v11_docket_repairs():
+    """Boyd docket 0oG8RyxtKTc (report #9, 2026-12-14): 12 errors after the brain - chapters in stream order while the
+    video plays cases in category order, a round IN without the call-out, ruling / thumbnail window left outside a
+    cleaned case, 3-word context overlays, a 3:57 "60 min" video, the time the cleaning freed unclassified."""
+    from ucf import v11 as V
+    cfg = {"pack": "trial_tales_v11", "_judge": "boyd", "runtime_min": 3000, "runtime_max": 4200}
+    segs = [{"start": 1490.0, "end": 1494.0, "text": "the court is calling 2024 CR 1234, State of Texas versus Gonzalez"},
+            {"start": 2350.0, "end": 2354.0, "text": "I sentence you to three years in prison"},
+            {"start": 600.0, "end": 604.0, "text": "you are sentenced to seven years"}]
+    cases = [{"id": 1, "status": "used", "in": "0:01:38", "out": "0:10:44", "ruling_tc": "0:10:00"},
+             {"id": 2, "status": "used", "in": "0:25:00", "out": "0:39:57", "ruling_tc": "0:50:00"},
+             {"id": 3, "status": "used", "in": "1:26:39", "out": "1:30:36", "ruling_tc": "1:30:00"}]
+    v1 = {"n": 1, "case_ids": [2, 1], "chapters": [{"tc": "0:01:38", "label": "a"}, {"tc": "0:05:00", "label": "b"},
+                                                    {"tc": "0:26:00", "label": "c"}, {"tc": "0:30:00", "label": "d"}],
+          "thumbnail": {"text": "7 YEARS", "window_in": "2:10:00", "window_out": "2:10:08"},
+          "overlays": [{"tc": "0:30:10", "kind": "fact", "text": "Three word overlay"}], "vo1": {"text": "x"}}
+    v2 = {"n": 2, "case_ids": [3], "vo1": {"text": "Setup for the short case."}, "chapters": [{"tc": "1:27:00", "label": "e"}]}
+    plan = {"cases": cases, "videos": [v1, v2], "gaps": []}
+    notes = V.last_resort(plan, segs, cfg)
+    assert cases[1]["in"] == "0:24:49" and any("call-out" in n for n in notes), (cases[1]["in"], notes)
+    assert v1["overlays"] == [], "a 3-word context overlay is dropped"
+    notes = V.post_clean(plan, 10321.0, segs, cfg)
+    assert cases[1]["ruling_tc"] == "0:39:10", cases[1]["ruling_tc"]
+    assert len(plan["videos"]) == 1 and v1["case_ids"] == [2, 1, 3] and v1["bridges"][-1]["after_case_id"] == 1, notes
+    assert any(g["in"] == "0:10:44" for g in plan["gaps"]), plan["gaps"]
+    by = {c["id"]: c for c in cases}
+    V.fix_video(v1, [by[i] for i in v1["case_ids"]], segs, cfg)
+    order = [ch["tc"] for ch in v1["chapters"]]
+    assert order[0] == "0:24:49" and order.index("0:30:00") < order.index("0:01:38") < order.index("1:27:00"), order
+    assert V._sec(v1["thumbnail"]["window_in"]) >= V._sec(by[2]["in"]), v1["thumbnail"]
+
+
 def t82_courtroom_camera_not_a_grid():
     """Findley jury trial 2026-12-11: a full courtroom camera frame scored as a 4-tile Zoom grid (that template covers the
     whole frame), the render blew up its top-left quarter - floor and ceiling, nobody in frame. 4-up needs tile seams now."""
@@ -3809,6 +3841,7 @@ def main():
     check(80, "v11: half-written part from a stopped run is made again", t80_v11_broken_leftover_part)
     check(81, "v11: metadata sheet after the render (titles list only)", t81_v11_sheet_after_render)
     check(82, "courtroom camera is not a 4-tile Zoom grid", t82_courtroom_camera_not_a_grid)
+    check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
     check(73, "subscribe reminders: only kinds each look draws", t73_subscribe_kinds_per_look)
