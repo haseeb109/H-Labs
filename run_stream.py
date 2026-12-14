@@ -755,6 +755,13 @@ def _ai33_preflight(cfg, need):
         left = None
     if isinstance(left, (int, float)):
         ui(f"  ai33 credits left: {left:,}  (this run needs about {need:,} characters)")
+        if left < need and cfg.get("voice_local_fallback", True) and (_T.piper_ok() or os.name == "nt"):
+            # 2026-12-14 (0oG8RyxtKTc): ai33 key fine, 0 credits - the local voice, same as a refused key
+            cfg["tts_order"] = _T.LOCAL_ORDER + [x for x in cfg.get("tts_order") or [] if x not in ("ai33", *_T.LOCAL_ORDER)]
+            ui(f"  WARNING: ai33 has {left:,} credits, this run needs about {need:,}")
+            ui(f"  -> this run uses the LOCAL AI voice on this PC (Piper {cfg.get('piper_voice', 'en_US-ryan-high')}"
+               f"{', Windows voice as backup' if os.name == 'nt' else ''}). Top up ai33 for the ai33 voice.")
+            return
         if left < need:
             sys.exit(f"STOP: ai33 has {left:,} credits left, this run needs about {need:,} - top up on the ai33 website, then run again.")
 

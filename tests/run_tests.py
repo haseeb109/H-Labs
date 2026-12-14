@@ -3209,6 +3209,11 @@ def t78_jury_stream_last_resort():
             assert "menu 4" in str(e) and "credits" in str(e), e
     with fake('{"credits": 50000}'):
         RS._ai33_preflight({"ai33_script": "tools/ai33_tts.py"}, 343)
+    from ucf import tts as _T
+    c0 = {"ai33_script": "tools/ai33_tts.py", "tts_order": ["ai33", "voicestudio"]}
+    with fake('{"credits": 0}'), mock.patch.object(_T, "piper_ok", return_value=True):
+        RS._ai33_preflight(c0, 1771)                      # 0 credits -> the local voice, not a stop
+    assert c0["tts_order"][0] == "piper" and "ai33" not in c0["tts_order"], c0
     src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
     assert "fixed by the script (last resort)" in src, "a plan saved by an earlier run gets the last resort too"
 
