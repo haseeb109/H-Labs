@@ -71,6 +71,7 @@ class Studio:
         if autostart:
             threading.Thread(target=self._worker, daemon=True).start()
             threading.Thread(target=self._check_machine, daemon=True).start()
+            threading.Thread(target=self._autopilot_loop, daemon=True).start()
 
     # ------------------------------------------------------------------ persistence
     def _load(self):
@@ -319,6 +320,40 @@ class Studio:
                         self.save()
                     except OSError:
                         pass
+
+    # ------------------------------------------------------------------ case autopilot (2026-12-14)
+    autopilot_busy = False
+
+    def autopilot_waiting(self):
+        with self.lock:
+            return sum(1 for j in self.jobs if j.get("status") in ("queued", "running") and (j.get("options") or {}).get("autopilot"))
+
+    def autopilot_run(self):
+        """One autopilot run in this thread (index new + old streams, route cases to channels, queue, Excel record)."""
+        from ucf import autopilot, config
+        if self.autopilot_busy:
+            return {"ok": False, "error": "the autopilot is already running"}
+        self.autopilot_busy = True
+        try:
+            config.load_env()
+            cfg = config.load()
+            res = autopilot.run(cfg, add_job=lambda u, st, m, o: self.add([u], st, m, o), waiting=self.autopilot_waiting(),
+                                ui=lambda *a: print("  autopilot:", *a, flush=True))
+            return {"ok": True, **{k: res[k] for k in ("new_streams", "backfilled", "queued", "errors")}}
+        except Exception as e:  # noqa - the Studio keeps running; the page shows the line
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
+        finally:
+            self.autopilot_busy = False
+
+    def _autopilot_loop(self):
+        while True:
+            time.sleep(60)
+            try:
+                from ucf import autopilot, config
+                if autopilot.due(config.load()):
+                    self.autopilot_run()
+            except Exception as e:  # noqa - never stop the thread
+                print("  autopilot check skipped:", e, flush=True)
 
     # ------------------------------------------------------------------ machine, probe, stats
     def _check_machine(self):
@@ -618,6 +653,45 @@ def case_make(studio, d):
     opts = dict(d.get("options") or {}, section=f"{row['in']}-{row['out']}")
     ids = studio.add([row["url"]], style, "asis", opts)
     return {"ok": True, "added": ids}
+
+
+def autopilot_get(studio):
+    from ucf import autopilot, channels, config
+    cfg = config.load()
+    st = autopilot.state()
+    return {"settings": autopilot.settings(cfg), "streams_folder": cfg.get("streams_folder", ""), "busy": studio.autopilot_busy,
+            "waiting": studio.autopilot_waiting(), "last": st.get("last"), "history": (st.get("history") or [])[-10:],
+            "lanes": [dict(v, id=k) for k, v in channels.profiles().items()],
+            "record": "H Labs case record.xlsx" if (OUT / "H Labs case record.xlsx").is_file() else ""}
+
+
+def autopilot_set(d):
+    """Autopilot settings + the folder of downloaded streams -> config.local.json (this PC only)."""
+    from ucf import autopilot
+    p = _local_cfg_path()
+    try:
+        local = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        local = {}
+    ap = dict(autopilot.DEFAULTS, **(local.get("autopilot") or {}))
+    if "enabled" in d:
+        ap["enabled"] = bool(d["enabled"])
+    if "channel" in d:
+        ch = str(d.get("channel") or "").strip()
+        if ch and not re.match(r"https?://(www\.|m\.)?youtube\.com/", ch):
+            raise ValueError("paste the court channel's YouTube link, e.g. https://www.youtube.com/@ChannelName")
+        ap["channel"] = ch
+    for k, lo, hi in (("every_hours", 1, 168), ("check_last", 1, 50), ("backfill_per_run", 0, 200), ("max_waiting", 1, 50)):
+        if k in d:
+            ap[k] = max(lo, min(hi, int(float(d[k]))))
+    local["autopilot"] = ap
+    if "streams_folder" in d:
+        f = str(d.get("streams_folder") or "").strip().strip('"')
+        if f and not Path(f).is_dir():
+            raise ValueError("that streams folder does not exist on this PC")
+        local["streams_folder"] = f
+    p.write_text(json.dumps(local, indent=2), encoding="utf-8")
+    return {"ok": True}
 
 
 def _safe_out(rel):
@@ -1079,6 +1153,8 @@ def make_handler(studio):
                     return self._send(200, library())
                 if u.path == "/api/cases":
                     return self._send(200, cases_get())
+                if u.path == "/api/autopilot":
+                    return self._send(200, autopilot_get(studio))
                 if u.path == "/api/settings":
                     return self._send(200, settings_get())
                 if u.path == "/api/access":
@@ -1154,6 +1230,16 @@ def make_handler(studio):
                         return self._send(200, settings_set(d))
                     except (ValueError, OSError) as e:
                         return self._send(400, {"error": str(e)[:200]})
+                if u.path == "/api/autopilot":
+                    try:
+                        return self._send(200, autopilot_set(d))
+                    except (ValueError, OSError) as e:
+                        return self._send(400, {"error": str(e)[:200]})
+                if u.path == "/api/autopilot/run":
+                    if studio.autopilot_busy:
+                        return self._send(409, {"error": "the autopilot is already running"})
+                    threading.Thread(target=studio.autopilot_run, daemon=True).start()
+                    return self._send(200, {"ok": True})
                 if u.path == "/api/cases/make":
                     try:
                         return self._send(200, case_make(studio, d))

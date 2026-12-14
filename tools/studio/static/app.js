@@ -410,7 +410,39 @@ const CL = { data: null, cat: "", free: true, q: "", text: "", style: "", editor
 async function loadCases() {
   if (!CL.data) $("view").innerHTML = `<header class="top"><h1>Case library</h1></header><div class="empty">Loading the library...</div>`;
   if (!S.styles.length) S.styles = await api("/api/styles");
-  CL.data = await api("/api/cases"); if (S.view === "cases") renderCases();
+  [CL.data, CL.ap] = await Promise.all([api("/api/cases"), api("/api/autopilot")]); if (S.view === "cases") renderCases();
+}
+function autopilotCard() {
+  const a = CL.ap; if (!a || !a.settings) return "";
+  const s = a.settings, L = a.last || {};
+  return `<section class="card"><b>Autopilot <span class="chip ${s.enabled ? "ok" : ""}">${s.enabled ? "ON" : "OFF"}</span>${a.busy ? ' <span class="chip">running now...</span>' : ""}</b>
+    <span class="small muted">Every ${s.every_hours} h: new livestreams of the court channel are indexed (whisper on this PC when they have no captions), old streams are indexed a few at a time, then every channel gets the best free cases of ITS categories - claimed, so no case is made twice - and the Excel record is updated.</span>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
+      <label class="small">Court channel link<input id="apch" value="${esc(s.channel)}" placeholder="https://www.youtube.com/@..." style="width:100%"></label>
+      <label class="small">Folder of downloaded streams (optional)<input id="apfolder" value="${esc(a.streams_folder || "")}" placeholder="H:\\Judge Boyd Live Streams" style="width:100%"></label>
+      <label class="small">Run every (hours)<input id="aphours" type="number" min="1" max="168" value="${s.every_hours}" style="width:100%"></label>
+      <label class="small">Old streams per run<input id="apback" type="number" min="0" max="200" value="${s.backfill_per_run}" style="width:100%"></label>
+      <label class="small">Most autopilot videos waiting in the queue<input id="apwait" type="number" min="1" max="50" value="${s.max_waiting}" style="width:100%"></label>
+    </div>
+    <div class="actions" style="justify-content:flex-start">
+      <button class="btn primary" onclick="apSave(${!s.enabled})">${s.enabled ? "Switch off" : "Save + switch on"}</button>
+      <button class="btn" onclick="apSave(${s.enabled})">Save</button>
+      <button class="btn" onclick="apRun()" ${a.busy ? "disabled" : ""}>Run now</button>
+      ${a.record ? `<a class="btn" href="/files/${encodeURIComponent(a.record)}" download>Excel record</a>` : ""}</div>
+    ${L.time ? `<span class="small">Last run ${esc(L.time)}: ${L.new_streams || 0} new stream(s), ${L.backfilled || 0} old stream(s) indexed, ${(L.queued || []).length} case(s) queued${(L.errors || []).length ? ` · <span class="badtext">${esc(L.errors.slice(0, 3).join(" | "))}</span>` : ""}</span>` : ""}
+    <table class="tbl"><thead><tr><th>Channel</th><th>Its categories</th><th>Hearings</th><th>Per run</th></tr></thead><tbody>
+    ${(a.lanes || []).map((l) => `<tr><td><b>${esc(l.name)}</b><div class="small muted">${esc(l.lane)}</div></td><td>${esc(l.categories.join(", "))}</td><td class="small">${esc(l.hearings.join(", "))}</td><td>${l.per_cycle}</td></tr>`).join("")}
+    </tbody></table></section>`;
+}
+async function apSave(enabled) {
+  const r = await api("/api/autopilot", { enabled, channel: $("apch").value.trim(), streams_folder: $("apfolder").value.trim(),
+    every_hours: $("aphours").value, backfill_per_run: $("apback").value, max_waiting: $("apwait").value });
+  if (r.error) { toast(r.error); return; }
+  toast(enabled ? "Autopilot is on" : "Saved"); CL.ap = await api("/api/autopilot"); renderCases();
+}
+async function apRun() {
+  const r = await api("/api/autopilot/run", {}); toast(r.error || "Autopilot started - new cases appear in the queue");
+  CL.ap = await api("/api/autopilot"); renderCases();
 }
 function renderCases() {
   const d = CL.data || { rows: [], categories: [] };
@@ -425,6 +457,7 @@ function renderCases() {
   <header class="top"><h1>Case library</h1><span class="muted small">${d.shared ? "Shared on GitHub (" + esc(d.repo) + ")" : "This PC only - add the GitHub library key in Settings to share with every PC"} · ${d.streams || 0} streams · ${all.length} cases · ${all.filter((r) => !r.claim).length} free</span></header>
   <div class="content"><section class="col-main">
     ${d.error ? `<section class="card"><b class="badtext">${esc(d.error)}</b></section>` : ""}
+    ${autopilotCard()}
     <section class="card">
       <b>Add streams to the library</b>
       <span class="small muted">Paste livestream links (one per line) or ONE channel link (all its past livestreams are listed). Captions are read, the brain lists every case and its 5 categories. Nothing is downloaded or rendered.</span>
@@ -447,7 +480,7 @@ function renderCases() {
       ${rows.slice(0, 300).map((r) => `<tr>
         <td><b>${r.score}</b></td>
         <td><b>${esc(r.name)}</b> · ${esc(r.charge)}<div class="small muted">${esc(r.story)}</div></td>
-        <td>${esc(r.category)}<div class="small muted">${esc(r.sub)}</div></td>
+        <td>${esc(r.category)}<div class="small muted">${esc(r.hearing || r.sub || "")}</div></td>
         <td class="mono">${esc(r.in)}<br>${r.minutes} min</td>
         <td class="small"><a href="${esc(r.link)}" target="_blank" rel="noopener">${esc((r.title || r.stream).slice(0, 50))}</a><div class="muted">${esc(r.date)}</div></td>
         <td>${r.claim ? `<span class="chip ok">✓ ${esc(styleName(r.claim.style))}</span><div class="small muted">${esc(r.claim.editor || r.claim.pc || "")}</div>`

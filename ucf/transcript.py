@@ -411,6 +411,8 @@ def bundled(vid):
     have no YouTube captions, so every run / library index of one was whisper (20-30 min a stream on a GTX 1060)."""
     import gzip
     f = BUNDLED / f"{vid}.json.gz"
+    if vid and not f.exists():                   # 2026-12-14: a new stream the autopilot transcribed on this PC
+        f = ROOT / "state" / "library" / "transcripts" / f"{vid}.json.gz"
     if not vid or not f.exists():
         return None
     try:
@@ -419,6 +421,15 @@ def bundled(vid):
     except (OSError, ValueError, EOFError):
         return None
     return segs if isinstance(segs, list) and segs and "start" in segs[0] else None
+
+
+def save_cached(vid, segs):
+    """Keep a transcript this PC made (whisper) for the library: state/library/transcripts/<id>.json.gz."""
+    import gzip
+    d = ROOT / "state" / "library" / "transcripts"
+    d.mkdir(parents=True, exist_ok=True)
+    with gzip.open(d / f"{vid}.json.gz", "wt", encoding="utf-8") as g:
+        json.dump(segs, g, ensure_ascii=False)
 
 
 def save(segs, path):

@@ -64,3 +64,14 @@ Cadence: short punchy setup → em-dash beat → optional audacity layer → pip
 judge's CAPS verdict.
 Note: some calibration lines (e.g. "Doesn't Budge", "Cold-Blooded" as the first word)
 break the hard rules above. When a calibration line and a rule disagree, the RULE wins.
+
+CHANNEL LANE - TRIAL TALES (theft, fraud and attitude)
+This channel takes theft, fraud and probation cases where the defendant's ATTITUDE is the story:
+cocky, entitled, lying, laughing, arguing, a plea deal blown up. Best setups: [Attitude persona]
+whose attitude vanishes at the sentence; the judge rejects the plea deal and gives more; a dollar
+amount stolen from a named kind of victim. Payoff is the reaction, not only the number.
+
+COLD OPEN (what the top Judge Boyd channels all do, studied 2026-12-14): the first 8-20 seconds are the
+judge's single sharpest line of THIS case (the sentence, the "you lied to me", the warning), then the
+channel sting, then the case from the moment it is called. The title's promise must be paid inside that
+cold open or the first minute.

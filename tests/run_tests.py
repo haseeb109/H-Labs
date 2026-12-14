@@ -3047,6 +3047,67 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t85_channel_lanes_autopilot_record():
+    """2026-12-14: every channel has its own case categories (style.json "cases"); the router gives each channel the best
+    free cases of ITS lane, never one case to two channels; the autopilot claims + queues them; the Excel record opens."""
+    import zipfile
+    import ucf.library as L
+    from ucf import autopilot as A, channels as C, schema, xlsx
+    lanes = C.profiles()
+    assert {"court_beacon", "justice_served", "overruled", "trial_tales_v11", "audit_style"} <= set(lanes), lanes
+    assert "trial_tales" not in lanes                                   # the older look: only by hand
+    for sid in lanes:
+        s = json.loads((ROOT / "styles" / sid / "style.json").read_text(encoding="utf-8"))
+        assert not schema.check_style(s, sid), schema.check_style(s, sid)
+        for c in lanes[sid]["categories"]:
+            assert c == "*" or c in L.CATEGORIES, (sid, c)
+        assert "CHANNEL LANE" in (ROOT / "styles" / sid / "prompts" / "title_rules.md").read_text(encoding="utf-8")
+    def row(i, cat, hear, score, mins=20, claim=None, date="20261201"):
+        return {"id": f"v_{i}", "category": cat, "hearing": hear, "score": score, "minutes": mins, "claim": claim, "date": date,
+                "url": "https://www.youtube.com/watch?v=abcdefghijk", "in": "0:01:00", "out": "0:21:00", "name": f"N{i}", "link": ""}
+    rows = [row(1, "DWI & Traffic", "Plea & sentencing", 8), row(2, "Violence & Weapons", "Plea & sentencing", 9),
+            row(3, "Probation & Bond", "Probation violation", 7), row(4, "Theft & Fraud", "Plea & sentencing", 7),
+            row(5, "Violence & Weapons", "Jury trial", 9, mins=90), row(6, "Drugs", "Status / setting", 9),
+            row(7, "DWI & Traffic", "Plea & sentencing", 10, claim={"style": "court_beacon"}),
+            row(8, "Drugs", "Plea & sentencing", 3), row(9, "DWI & Traffic", "Plea & sentencing", 8, date="20261210")]
+    got = {sid: r["id"] for r, sid in C.route(rows, lanes)}
+    assert got["court_beacon"] == "v_9" and got["justice_served"] == "v_2" and got["overruled"] == "v_3", got
+    assert got["trial_tales_v11"] == "v_4" and got["audit_style"] == "v_5", got
+    ids = [r["id"] for r, _ in C.route(rows, lanes, quota={k: 5 for k in lanes})]
+    assert len(ids) == len(set(ids)) and not {"v_6", "v_7", "v_8"} & set(ids), ids   # a reset / taken / weak case: never
+    tmp = Path(tempfile.mkdtemp())
+    old = (L.LOCAL, L.token, A.STATE, A.ROOT)
+    try:
+        L.LOCAL, L.token, A.STATE, A.ROOT = tmp / "lib", (lambda: ""), tmp / "ap.json", tmp
+        L.save_stream({"id": "abcdefghijk", "url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "T", "date": "20261210",
+                       "cases": [dict(r, claim=None) for r in rows if r["id"] != "v_7"]})
+        added = []
+        res = A.run({"autopilot": {"channel": "", "backfill_per_run": 0}}, add_job=lambda u, st, m, o: added.append((st, m, o)), ui=lambda *a: None)
+        assert not res["errors"] or all("record copy" in e for e in res["errors"]), res["errors"]
+        assert len(added) == 5 and all(m == "asis" and o["section"] == "0:01:00-0:21:00" and o["autopilot"] for _, m, o in added)
+        _, claims = L.load_all()
+        assert len(claims) == 5 and {c["style"] for c in claims.values()} == {st for st, _, _ in added}
+        again = A.run({"autopilot": {"channel": "", "backfill_per_run": 0}}, add_job=lambda *a: added.append(a), ui=lambda *a: None)
+        assert not {q["case"] for q in again["queued"]} & set(claims)              # a claimed case is never queued again
+        rec = Path(res["record"])
+        with zipfile.ZipFile(rec) as z:
+            names = z.namelist()
+            assert "xl/workbook.xml" in names and len([n for n in names if n.startswith("xl/worksheets/")]) == 5
+            cases_xml = z.read("xl/worksheets/sheet4.xml").decode()
+            assert "Court Beacon TV" in cases_xml and "v_9" in cases_xml
+        assert (tmp / "output" / rec.name).is_file()
+        assert A.due({"autopilot": {"enabled": True, "every_hours": 6}}) is False         # it just ran
+        assert A.due({"autopilot": {"enabled": False}}) is False
+        p = xlsx.write(tmp / "x.xlsx", [("S", ["a", "b"], [[1, "<&>"], ["x", None]])])
+        assert zipfile.ZipFile(p).testzip() is None
+    finally:
+        L.LOCAL, L.token, A.STATE, A.ROOT = old
+        shutil.rmtree(tmp, ignore_errors=True)
+    lsrc = (ROOT / "ucf" / "library.py").read_text(encoding="utf-8")
+    assert "whisper=True" in (ROOT / "ucf" / "autopilot.py").read_text(encoding="utf-8") and "def transcribe(" in lsrc
+    assert '"is_upcoming"' in lsrc
+
+
 def t84_case_types_and_shipped_transcripts():
     """2026-12-14: 59 Judge Boyd livestreams (no YouTube captions) ship as data/transcripts; the library and a run use them
     instead of whisper. Each case gets the OFFENCE category + the HEARING type learned from those streams."""
@@ -3905,6 +3966,7 @@ def main():
     check(81, "v11: metadata sheet after the render (titles list only)", t81_v11_sheet_after_render)
     check(82, "courtroom camera is not a 4-tile Zoom grid", t82_courtroom_camera_not_a_grid)
     check(84, "case types + shipped Judge Boyd transcripts", t84_case_types_and_shipped_transcripts)
+    check(85, "channel lanes + case autopilot + Excel record", t85_channel_lanes_autopilot_record)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

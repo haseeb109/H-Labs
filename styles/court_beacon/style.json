@@ -34,5 +34,22 @@
     ]
   },
   "renderer_module": "engine/render_cb.py",
-  "renderer_class": "CBRenderer"
+  "renderer_class": "CBRenderer",
+  "cases": {
+    "lane": "Repeat DWI / drug offenders who think they will walk free (competitor top formula: 'Woman With 9 DUIs Thinks She'll Walk Free')",
+    "categories": [
+      "DWI & Traffic",
+      "Drugs"
+    ],
+    "hearings": [
+      "Plea & sentencing",
+      "Probation violation",
+      "Bond & warrant",
+      "Jury trial"
+    ],
+    "min_score": 5,
+    "min_minutes": 8,
+    "max_minutes": 60,
+    "per_cycle": 1
+  }
 }

@@ -23,12 +23,14 @@ EXTRA_CONFIG_KEYS = {
     "court_frame", "court_chunk_s", "report_repo", "court_captions", "music_folder", "library_repo",
     # Trial Tales v11 style pack (ucf/v11.py)
     "pack", "v11", "export_width", "export_height", "net_wait_minutes",
+    # case autopilot (ucf/autopilot.py, 2026-12-14)
+    "autopilot", "streams_folder",
 }
 KNOWN_CONFIG_KEYS = frozenset(DEFAULTS) | EXTRA_CONFIG_KEYS
 
 # style.json top level (everything else a style pack wants to set goes under "config")
 KNOWN_STYLE_KEYS = frozenset({"id", "name", "look", "renderer", "studio_folders", "renderer_module", "renderer_class", "prompt_master",
-                              "prompt_addendum", "prompt_extra", "title_rules", "prompt_modules", "config"})
+                              "prompt_addendum", "prompt_extra", "title_rules", "prompt_modules", "config", "cases"})
 
 # keys whose DEFAULTS value is one type but that accept another on purpose
 _ALSO_OK = {

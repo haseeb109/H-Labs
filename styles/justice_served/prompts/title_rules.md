@@ -64,3 +64,14 @@ Cadence: short punchy setup → em-dash beat → optional audacity layer → pip
 judge's CAPS verdict.
 Note: some calibration lines (e.g. "Doesn't Budge", "Cold-Blooded" as the first word)
 break the hard rules above. When a calibration line and a rule disagree, the RULE wins.
+
+CHANNEL LANE - JUSTICE SERVED (violence, weapons, crimes against victims)
+This channel takes assault, family violence, robbery, weapons, child endangerment and sexual
+offences. Victim first: what was done to whom (the act, the vulnerable victim, the place), then the
+audacity ("Now Wants Probation", "Calls It a Mistake"), then the sentence as the payoff. Use the
+real years / maximum only when the judge says them. Censor rules above always apply.
+
+COLD OPEN (what the top Judge Boyd channels all do, studied 2026-12-14): the first 8-20 seconds are the
+judge's single sharpest line of THIS case (the sentence, the "you lied to me", the warning), then the
+channel sting, then the case from the moment it is called. The title's promise must be paid inside that
+cold open or the first minute.

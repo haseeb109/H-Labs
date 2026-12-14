@@ -33,5 +33,21 @@
     ]
   },
   "renderer_module": "engine/render_js.py",
-  "renderer_class": "JSRenderer"
+  "renderer_class": "JSRenderer",
+  "cases": {
+    "lane": "Violence, weapons and crimes against victims / children - the heavy sentence is the payoff",
+    "categories": [
+      "Violence & Weapons"
+    ],
+    "hearings": [
+      "Plea & sentencing",
+      "Jury trial",
+      "Probation violation",
+      "Competency & mental health"
+    ],
+    "min_score": 5,
+    "min_minutes": 8,
+    "max_minutes": 75,
+    "per_cycle": 1
+  }
 }

@@ -19,5 +19,17 @@
     "hook_min": 10.0,
     "hook_max": 15.0
   },
-  "title_rules": "prompts/title_rules.md"
+  "title_rules": "prompts/title_rules.md",
+  "cases": {
+    "enabled": false,
+    "lane": "older Trial Tales look - the autopilot makes Trial Tales cases in Trial Tales v11",
+    "categories": [
+      "Theft & Fraud"
+    ],
+    "hearings": [
+      "*"
+    ],
+    "min_score": 6,
+    "per_cycle": 0
+  }
 }

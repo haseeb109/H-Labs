@@ -42,5 +42,20 @@
     "mix": {
       "music_db": -20.0
     }
+  },
+  "cases": {
+    "lane": "Documentary breakdowns of the big contested hearings: jury trials, competency, long sentencing fights",
+    "categories": [
+      "*"
+    ],
+    "hearings": [
+      "Jury trial",
+      "Competency & mental health",
+      "Plea & sentencing"
+    ],
+    "min_score": 7,
+    "min_minutes": 15,
+    "max_minutes": 180,
+    "per_cycle": 1
   }
 }

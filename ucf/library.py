@@ -204,9 +204,9 @@ def channel_streams(channel_url, cfg, limit=None):
     r = subprocess.run(download._cmd(cfg) + ["--flat-playlist", "-J", u], capture_output=True, text=True, timeout=600)
     if r.returncode:
         raise LibraryError(f"could not list {u}: {(r.stderr or '').strip().splitlines()[-1:]}")
-    ents = (json.loads(r.stdout).get("entries") or [])[: limit or None]
-    return [{"id": e["id"], "title": e.get("title", ""), "url": f"https://www.youtube.com/watch?v={e['id']}"}
-            for e in ents if e.get("id")]
+    ents = [e for e in (json.loads(r.stdout).get("entries") or [])
+            if e.get("id") and e.get("live_status") not in ("is_live", "is_upcoming", "post_live")][: limit or None]
+    return [{"id": e["id"], "title": e.get("title", ""), "url": f"https://www.youtube.com/watch?v={e['id']}"} for e in ents]
 
 
 def video_id(url):
@@ -296,8 +296,51 @@ def _score(x):
     return max(1, min(10, round(float(m.group(0))))) if m else 5
 
 
-def index_stream(url, cfg, ui=print, force=False):
-    """Captions -> cases -> saved (shared repo + this PC). Skips a stream already in the library unless force."""
+MEDIA_EXT = (".mp4", ".mkv", ".webm", ".m4a", ".mp3", ".wav", ".mov", ".ts")
+
+
+def local_media(vid, cfg, title=""):
+    """A stream this PC already downloaded (config "streams_folder", searched with its sub folders): its file name holds
+    the video id ("... [abc123XYZ_-].mp4", yt-dlp's default) or the stream's exact title. -> Path or None."""
+    folder = str(cfg.get("streams_folder") or "").strip().strip('"')
+    if not folder or not Path(folder).is_dir():
+        return None
+    want = re.sub(r"[^a-z0-9]+", "", (title or "").lower())
+    for p in Path(folder).rglob("*"):
+        if p.suffix.lower() in MEDIA_EXT and p.is_file():
+            if vid in p.name or (want and re.sub(r"[^a-z0-9]+", "", p.stem.lower()) == want):
+                return p
+    return None
+
+
+def transcribe(url, vid, work, cfg, ui=print, title=""):
+    """No captions and no shipped transcript: whisper the stream (the PC's own download when it has one, else the audio
+    only - far smaller than the video). The transcript is kept for later runs. -> segs"""
+    from . import download, transcript
+    media = local_media(vid, cfg, title)
+    if media:
+        ui(f"  {vid}: whisper on the stream already on this PC ({media.name})")
+    else:
+        ui(f"  {vid}: downloading the audio for whisper ...")
+        r = subprocess.run(download._cmd(cfg) + ["-f", "bestaudio/best", "--no-playlist", "-o", str(work / "audio.%(ext)s"), url],
+                           capture_output=True, text=True, timeout=4 * 3600)
+        got = sorted(p for p in work.glob("audio.*") if p.suffix.lower() in MEDIA_EXT)
+        if r.returncode or not got:
+            raise LibraryError(f"{vid}: audio download failed: {(r.stderr or '').strip().splitlines()[-1:]}")
+        media = got[0]
+    segs = transcript.whisper_safe(media, cfg.get("whisper_model", "base.en"), ui=ui)
+    if not segs:
+        raise LibraryError(f"{vid}: whisper heard no speech")
+    transcript.save_cached(vid, segs)
+    if not local_media(vid, cfg, title):
+        for p in work.glob("audio.*"):
+            p.unlink(missing_ok=True)
+    return segs
+
+
+def index_stream(url, cfg, ui=print, force=False, whisper=False):
+    """Captions -> cases -> saved (shared repo + this PC). Skips a stream already in the library unless force.
+    whisper=True (the autopilot): a stream with no captions and no shipped transcript is transcribed on this PC."""
     from . import download, transcript
     vid = video_id(url)
     if not force and (LOCAL / "streams" / f"{vid}.json").exists():
@@ -312,6 +355,8 @@ def index_stream(url, cfg, ui=print, force=False):
         ui(f"  {vid}: no info ({str(e).splitlines()[-1][:100] if str(e) else e})")
     f = download.fetch_captions(url, work, cfg)
     segs = transcript.load_any(f) if f else transcript.bundled(vid)    # Judge Boyd's streams have NO YouTube captions
+    if not segs and whisper:
+        segs = transcribe(url, vid, work, cfg, ui, title=meta.get("title", ""))
     if not segs:
         raise LibraryError(f"{vid}: no captions on YouTube - index it later or run it as a normal job (whisper)")
     if not f:

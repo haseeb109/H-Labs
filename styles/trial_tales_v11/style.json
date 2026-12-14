@@ -189,5 +189,23 @@
     }
   },
   "renderer_module": "engine/render_v11.py",
-  "renderer_class": "V11Renderer"
+  "renderer_class": "V11Renderer",
+  "cases": {
+    "lane": "Theft, fraud and attitude cases: entitled / cocky defendants, plea deals rejected, priceless reactions",
+    "categories": [
+      "Theft & Fraud",
+      "Probation & Bond",
+      "Drugs",
+      "DWI & Traffic"
+    ],
+    "hearings": [
+      "Plea & sentencing",
+      "Probation violation",
+      "Bond & warrant"
+    ],
+    "min_score": 5,
+    "min_minutes": 8,
+    "max_minutes": 60,
+    "per_cycle": 1
+  }
 }

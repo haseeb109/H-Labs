@@ -18,3 +18,14 @@ sentenced         [Defendant did X] — {JUDGE_NAME} Gave [Him/Her] [N] Years   
 
 BANNED PHRASES (never, in any form): SHUTS DOWN · Exposed the Real Story · Last Chance ·
 Final Warning · Disrespected · Mocked · Instantly Regretted · Must Watch
+
+CHANNEL LANE - TRIAL TALES (theft, fraud and attitude)
+This channel takes theft, fraud and probation cases where the defendant's ATTITUDE is the story:
+cocky, entitled, lying, laughing, arguing, a plea deal blown up. Best setups: an attitude persona
+whose attitude vanishes at the sentence; the judge rejects the plea deal and gives more; a dollar
+amount stolen from a named kind of victim. Payoff is the reaction, not only the number.
+
+COLD OPEN (what the top Judge Boyd channels all do, studied 2026-12-14): the first 8-20 seconds are the
+judge's single sharpest line of THIS case (the sentence, the "you lied to me", the warning), then the
+channel sting, then the case from the moment it is called. The title's promise must be paid inside that
+cold open or the first minute.

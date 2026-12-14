@@ -22,3 +22,13 @@ CALIBRATION (rhythm only):
   Everyone Expected a Plea Deal — Until {JUDGE_NAME} UNCOVERS What He Told Police
   Mother Pleads With {JUDGE_NAME} for Her Son — The Courtroom Went SILENT
 Length, censoring and all TITLES CORE hard rules apply unchanged.
+
+CHANNEL LANE - OVERRULED (second chances used up)
+This channel takes probation violations, absconding, warrants and bond fights. Lead with how many
+chances were given (violations, years, months missing) and the ask for one more; the judge's calm
+final answer is the payoff. No mockery.
+
+COLD OPEN (what the top Judge Boyd channels all do, studied 2026-12-14): the first 8-20 seconds are the
+judge's single sharpest line of THIS case (the sentence, the "you lied to me", the warning), then the
+channel sting, then the case from the moment it is called. The title's promise must be paid inside that
+cold open or the first minute.
