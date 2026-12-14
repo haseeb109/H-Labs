@@ -395,6 +395,32 @@ def load_any(path):
     raise ValueError(f"unsupported transcript file {p}")
 
 
+BUNDLED = ROOT / "data" / "transcripts"
+
+
+def bundled_info(vid):
+    """Title / date of a livestream whose transcript ships with H Labs ({} when it does not)."""
+    try:
+        return json.loads((BUNDLED / "index.json").read_text(encoding="utf-8")).get(vid) or {}
+    except (OSError, ValueError):
+        return {}
+
+
+def bundled(vid):
+    """The shipped transcript of a livestream (data/transcripts/<id>.json.gz) or None. 2026-12-14: Judge Boyd's livestreams
+    have no YouTube captions, so every run / library index of one was whisper (20-30 min a stream on a GTX 1060)."""
+    import gzip
+    f = BUNDLED / f"{vid}.json.gz"
+    if not vid or not f.exists():
+        return None
+    try:
+        with gzip.open(f, "rt", encoding="utf-8") as g:
+            segs = json.load(g)
+    except (OSError, ValueError, EOFError):
+        return None
+    return segs if isinstance(segs, list) and segs and "start" in segs[0] else None
+
+
 def save(segs, path):
     Path(path).write_text(json.dumps(segs, ensure_ascii=False), encoding="utf-8")
 

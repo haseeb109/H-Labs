@@ -631,6 +631,14 @@ def stage_transcript(R):
                 R.segs = transcript.load_any(f)
                 if getattr(R, "section", None):          # the captions are of the whole stream: keep the case, from 0:00
                     R.segs = transcript.shift(R.segs, R.section[0], R.section[1])
+        if not R.segs:                                   # no YouTube captions (Judge Boyd): the transcript H Labs ships
+            _m = re.search(r"(?:v=|youtu\.be/|/live/)([\w-]{11})", R.url or "")
+            _vid = R.meta.get("id") or (_m.group(1) if _m else str(R.sid or "")[:11])
+            _b = transcript.bundled(_vid)
+            if _b:
+                ui(f"no YouTube captions - using the transcript that ships with H Labs ({len(_b)} lines, no whisper)")
+                t_src = "shipped transcript"
+                R.segs = transcript.shift(_b, R.section[0], R.section[1]) if getattr(R, "section", None) else _b
         spoken_wpm = (sum(len(s["text"].split()) for s in R.segs) / max(R.stream_len / 60.0, 1)) if R.segs else 0
         if spoken_wpm < 15:   # missing / sparse captions
             ui("captions missing or sparse -> whisper (the GPU when Setup.bat enabled it, else the CPU: 15-25 min for a 2.5 h stream)...")

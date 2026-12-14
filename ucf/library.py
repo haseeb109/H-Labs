@@ -219,14 +219,21 @@ List EVERY case heard in it where the defendant's matter is actually discussed f
 For each case return:
   name     defendant's name as the court says it ("Unknown" if never said)
   charge   the offence in plain words
-  category exactly one of: {cats}
-  sub      a 1-3 word sub-category (e.g. "probation revocation", "DWI 3rd", "family violence")
+  category exactly one of: {cats}  - the UNDERLYING OFFENCE, also when the hearing is a probation
+           violation, a plea or a bond matter (a revocation of DWI probation is "DWI & Traffic"); use
+           "Probation & Bond" ONLY when the offence is never said
+  hearing  exactly one of: {hears}
+  sub      a 1-3 word sub-category (e.g. "DWI 3rd", "family violence", "organized retail theft")
   in, out  H:MM:SS where the case is called and where it ends (the next case starts / recess)
   score    1-10: how watchable for YouTube (conflict, emotion, surprise ruling, clear outcome)
   story    2 sentences, plain English, include the outcome if it is decided
 Category guide:
 {guide}
-Return ONLY JSON: {{"cases": [{{"name": "...", "charge": "...", "category": "...", "sub": "...", "in": "0:12:30",
+Hearing guide:
+{hguide}
+Cases are called like "Court is calling 2026 CR012083, State (of Texas) versus <name>" - that line is "in".
+The offence is read out as "charged with / the offense of / pleading true to ...".
+Return ONLY JSON: {{"cases": [{{"name": "...", "charge": "...", "category": "...", "hearing": "...", "sub": "...", "in": "0:12:30",
 "out": "0:31:05", "score": 7, "story": "..."}}]}}
 
 TRANSCRIPT:
@@ -234,10 +241,14 @@ TRANSCRIPT:
 """
 
 
-def find_cases(lines, cfg, save=None):
-    """The brain lists the cases of one transcript. -> [case dicts] checked against the stream (times, category)."""
+def find_cases(lines, cfg, save=None, segs=None):
+    """The brain lists the cases of one transcript. -> [case dicts] checked against the stream (times, category).
+    2026-12-14: + hearing; a category / hearing the brain got wrong is taken from the case's own words (case_types)."""
     from . import brain as B
+    from . import case_types as CT
+    from .transcript import text_in
     prompt = PROMPT.format(cats=" | ".join(CATEGORIES), guide="\n".join(f"  {k}: {v}" for k, v in CATEGORIES.items()),
+                           hears=" | ".join(CT.HEARINGS), hguide="\n".join(f"  {k}: {v}" for k, v in CT.HEARINGS.items()),
                            tx="\n".join(lines))
     bcfg = B.cfg_for(cfg, cfg.get("brain_pass_a") or cfg.get("brain", "hive")) if cfg.get("brain") in B.PROVIDERS else cfg
     bcfg["_usage_label"] = "library index"
@@ -257,10 +268,13 @@ def find_cases(lines, cfg, save=None):
             continue
         if b - a < 120:
             continue
+        said = text_in(segs, a, b) if segs else ""
         cat = c.get("category") if c.get("category") in CATEGORIES else next(
-            (k for k in CATEGORIES if str(c.get("category", "")).lower()[:5] in k.lower()), "Probation & Bond")
+            (k for k in CATEGORIES if str(c.get("category") or "").lower()[:5] in k.lower()), None)
+        if not cat or (cat == CT.FALLBACK_CATEGORY and said):      # "not said" / unknown: the case's own words decide
+            cat = CT.category(said, c.get("charge")) if (said or c.get("charge")) else CT.FALLBACK_CATEGORY
         out.append({"name": str(c.get("name") or "Unknown")[:60], "charge": str(c.get("charge") or "")[:90], "category": cat,
-                    "sub": str(c.get("sub") or "")[:30], "in": fmt_tc(a, False), "out": fmt_tc(b, False),
+                    "hearing": CT.pick_hearing(c.get("hearing"), said), "sub": str(c.get("sub") or "")[:30], "in": fmt_tc(a, False), "out": fmt_tc(b, False),
                     "minutes": round((b - a) / 60, 1), "score": _score(c.get("score")), "story": str(c.get("story") or "")[:300]})
     return out
 
@@ -286,10 +300,15 @@ def index_stream(url, cfg, ui=print, force=False):
     except Exception as e:  # noqa - the title / date are nice to have; the captions decide
         ui(f"  {vid}: no info ({str(e).splitlines()[-1][:100] if str(e) else e})")
     f = download.fetch_captions(url, work, cfg)
-    if not f:
+    segs = transcript.load_any(f) if f else transcript.bundled(vid)    # Judge Boyd's streams have NO YouTube captions
+    if not segs:
         raise LibraryError(f"{vid}: no captions on YouTube - index it later or run it as a normal job (whisper)")
-    segs = transcript.load_any(f)
-    cases = find_cases(transcript.compact_lines(segs), cfg, save=work / "brain_reply.txt")
+    if not f:
+        ui(f"  {vid}: no YouTube captions - using the transcript that ships with H Labs (data/transcripts)")
+        meta = meta or {}
+        b = transcript.bundled_info(vid)
+        meta.setdefault("title", b.get("title", "")); meta.setdefault("upload_date", b.get("date", ""))
+    cases = find_cases(transcript.compact_lines(segs), cfg, save=work / "brain_reply.txt", segs=segs)
     for c in cases:
         c["id"] = f"{vid}_{int(parse_tc(c['in']))}"
         c["link"] = f"https://www.youtube.com/watch?v={vid}&t={int(parse_tc(c['in']))}s"

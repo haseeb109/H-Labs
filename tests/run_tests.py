@@ -3047,6 +3047,45 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t84_case_types_and_shipped_transcripts():
+    """2026-12-14: 59 Judge Boyd livestreams (no YouTube captions) ship as data/transcripts; the library and a run use them
+    instead of whisper. Each case gets the OFFENCE category + the HEARING type learned from those streams."""
+    import ucf.library as L
+    from ucf import brain as B, case_types as CT, transcript as T
+    segs = T.bundled("0oG8RyxtKTc")
+    assert segs and len(segs) > 1000 and T.bundled_info("0oG8RyxtKTc")["channel"] == "Judge Stephanie Boyd"
+    assert len(list(T.BUNDLED.glob("*.json.gz"))) >= 59 and T.bundled("nonexistent") is None
+    plea = ("State versus John Doe. Did you review the application for deferred adjudication? You are charged with "
+            "possession of a controlled substance. You can't possess a firearm. You have the right to appeal.")
+    assert CT.category(plea) == "Drugs" and CT.hearing(plea) == "Plea & sentencing"
+    pv = "The state filed a motion to revoke. He was on probation for driving while intoxicated third. Plea of true."
+    assert CT.category(pv) == "DWI & Traffic" and CT.hearing(pv) == "Probation violation"
+    assert CT.category("we will reset this for discovery") == CT.FALLBACK_CATEGORY
+    assert CT.hearing("reset for discovery, continuance granted") == "Status / setting"
+    assert CT.pick_hearing("drug court") == "Drug court" and CT.pick_hearing("x", pv) == "Probation violation"
+    tmp = Path(tempfile.mkdtemp())
+    old = (L.LOCAL, L.token, B.stream_and_save)
+    try:
+        L.LOCAL = tmp / "lib"
+        L.token = lambda: ""
+        B.stream_and_save = lambda *a, **k: json.dumps({"cases": [
+            {"name": "A", "charge": "", "category": "Probation & Bond", "hearing": "probation violation",
+             "in": "0:00:00", "out": "0:05:00", "score": 7, "story": "x"},
+            {"name": "B", "charge": "theft of property", "category": "??", "in": "0:06:00", "out": "0:09:00"}]})
+        sg = [{"start": 10, "end": 20, "text": pv}, {"start": 400, "end": 410, "text": "reset"}]
+        cases = L.find_cases(["0:00:10 x"], {"brain": "mock"}, segs=sg)
+        assert [(c["category"], c["hearing"]) for c in cases] == [("DWI & Traffic", "Probation violation"),
+                                                                ("Theft & Fraud", "Status / setting")], cases
+        assert "hearing" in L.PROMPT and "{hears}" in L.PROMPT
+    finally:
+        L.LOCAL, L.token, B.stream_and_save = old
+        shutil.rmtree(tmp, ignore_errors=True)
+    src = (ROOT / "run_stream.py").read_text(encoding="utf-8")
+    assert "transcript.bundled(_vid)" in src and "shipped transcript" in src
+    lsrc = (ROOT / "ucf" / "library.py").read_text(encoding="utf-8")
+    assert "transcript.bundled(vid)" in lsrc
+
+
 def t83_v11_docket_repairs():
     """Boyd docket 0oG8RyxtKTc (report #9, 2026-12-14): 12 errors after the brain - chapters in stream order while the
     video plays cases in category order, a round IN without the call-out, ruling / thumbnail window left outside a
@@ -3858,6 +3897,7 @@ def main():
     check(80, "v11: half-written part from a stopped run is made again", t80_v11_broken_leftover_part)
     check(81, "v11: metadata sheet after the render (titles list only)", t81_v11_sheet_after_render)
     check(82, "courtroom camera is not a 4-tile Zoom grid", t82_courtroom_camera_not_a_grid)
+    check(84, "case types + shipped Judge Boyd transcripts", t84_case_types_and_shipped_transcripts)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
