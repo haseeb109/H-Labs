@@ -3077,6 +3077,18 @@ def t83_v11_docket_repairs():
     order = [ch["tc"] for ch in v1["chapters"]]
     assert order[0] == "0:24:49" and order.index("0:30:00") < order.index("0:01:38") < order.index("1:27:00"), order
     assert V._sec(v1["thumbnail"]["window_in"]) >= V._sec(by[2]["in"]), v1["thumbnail"]
+    # report #11: after the snap the case's phases and a chapter sat before its new IN; a merged case had no chapter
+    c2 = {"id": 2, "status": "used", "in": "0:26:46", "out": "0:41:13", "ruling_tc": "0:40:00",
+          "phases": [{"phase": "call", "tc": "0:25:00"}, {"phase": "plea_or_admonish", "tc": "0:25:38"},
+                     {"phase": "ruling", "tc": "0:40:00"}]}
+    c7 = {"id": 7, "status": "used", "in": "2:16:48", "out": "2:22:07", "ruling_tc": "2:21:00", "charge": "assault"}
+    p2 = {"cases": [c2, c7], "videos": []}
+    V.clamp_phases(p2, [])
+    assert [ph["tc"] for ph in c2["phases"]] == ["0:26:46", "0:26:46", "0:40:00"], c2["phases"]
+    vv = {"n": 2, "case_ids": [2, 7], "chapters": [{"tc": "0:25:00", "label": "x"}, {"tc": "0:30:00", "label": "y"}]}
+    V.fix_video(vv, [c2, c7], [], cfg)
+    tcs = [ch["tc"] for ch in vv["chapters"]]
+    assert tcs[0] == "0:26:46" and "2:16:48" in tcs and "0:25:00" not in tcs, tcs
 
 
 def t82_courtroom_camera_not_a_grid():

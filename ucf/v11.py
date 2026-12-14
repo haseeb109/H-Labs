@@ -1047,6 +1047,29 @@ def fix_video(v, vc, segs, cfg, env=None):
             notes.append(f"{n_add} chapter(s) added by the script")
     except Exception:  # noqa - the validator reports the count; the brain repairs it
         pass
+    # chapters that no case holds (the case IN moved to its call-out - 0oG8RyxtKTc "chapter 0:25:00 is not inside any
+    # case range"): onto the IN of the case starting within 5 min after them, else dropped; a case with no chapter at
+    # all gets one at its IN (every case needs one)
+    from .validate import _first, _short
+    fixed = []
+    for ch in v.get("chapters") or []:
+        t = _sec(ch.get("tc")) if isinstance(ch, dict) else None
+        if t is None:
+            continue
+        if not any(parse_tc(c["in"]) - 1.0 <= t <= parse_tc(c["out"]) + 1.0 for c in vc):
+            nxt = min((c for c in vc if 0 < parse_tc(c["in"]) - t <= 300), key=lambda c: parse_tc(c["in"]), default=None)
+            if nxt is None:
+                notes.append(f"chapter {ch.get('tc')} dropped (outside every case)")
+                continue
+            ch = dict(ch, tc=nxt["in"])
+            notes.append(f"chapter moved onto the case IN {nxt['in']}")
+        fixed.append(ch)
+    for c in vc:
+        a, b = parse_tc(c["in"]), parse_tc(c["out"])
+        if not any(a - 1.0 <= _sec(ch["tc"]) <= b + 1.0 for ch in fixed):
+            fixed.append({"tc": c["in"], "label": f"{_first(c)} faces {_short(str(c.get('charge') or 'the judge'), 34)}"[:60]})
+            notes.append(f"chapter added at {c['in']} (case {c['id']} had none)")
+    v["chapters"] = fixed
     # play order = the order of the cases in the video (v11 alternates categories, so not stream time - 0oG8RyxtKTc
     # "chapters must be in play order"), then time inside a case; the first chapter sits on the lead case's IN
     order = {c["id"]: i for i, c in enumerate(vc)}
@@ -1062,6 +1085,10 @@ def fix_video(v, vc, segs, cfg, env=None):
             continue
         chs.append(ch)
         last = (owner(t), t)
+    ins = {round(parse_tc(c["in"])) for c in vc}
+    while len(chs) > 8:                          # V-04: at most 8 - drop the last one that is not a case start
+        k = next((i for i in range(len(chs) - 1, -1, -1) if round(_sec(chs[i]["tc"])) not in ins), len(chs) - 1)
+        chs.pop(k)
     if chs and owner(_sec(chs[0]["tc"])) == 0 and abs(_sec(chs[0]["tc"]) - first_in) > 1.0:
         chs[0]["tc"] = lead["in"]
         notes.append(f"first chapter moved to the lead case's IN {lead['in']}")
@@ -1282,6 +1309,27 @@ def snap_callouts(plan, segs, cfg, notes):
             t = min(cand, key=lambda t: abs(t - a))
             c["in"] = tc_down(max(0.0, t - 0.5))
             notes.append(f"case {c.get('id')}: IN moved to the judge's call-out at {c['in']}")
+    clamp_phases(plan, notes)
+    return notes
+
+
+def clamp_phases(plan, notes):
+    """Phase times left outside their case after its IN / OUT moved (call-out snap, cleaning) -> onto the case edge."""
+    for c in plan.get("cases") or []:
+        if not isinstance(c, dict) or c.get("status") not in ("used", "carried"):
+            continue
+        try:
+            a, b = parse_tc(c["in"]), parse_tc(c["out"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        n = 0
+        for ph in c.get("phases") or []:
+            t = _sec(ph.get("tc")) if isinstance(ph, dict) else None
+            if t is not None and not (a <= t <= b):
+                ph["tc"] = c["in"] if t < a else tc_down(b)
+                n += 1
+        if n:
+            notes.append(f"case {c.get('id')}: {n} phase time(s) moved inside the case")
     return notes
 
 
@@ -1302,6 +1350,7 @@ def post_clean(plan, stream_len, segs, cfg):
             hits = [x["start"] for x in segs or [] if a <= x["start"] <= b and OUTCOME.search(x["text"])]
             c["ruling_tc"] = tc_down(hits[-1] if hits else max(a, b - 5))
             notes.append(f"case {c.get('id')}: ruling_tc moved inside the cleaned case to {c['ruling_tc']}")
+    clamp_phases(plan, notes)
     floor = float(cfg.get("runtime_min") or 0)
     vids = [v for v in plan.get("videos") or [] if isinstance(v, dict)]
     if floor >= 1200 and len(vids) > 1:
