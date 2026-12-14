@@ -3054,8 +3054,15 @@ def t84_case_types_and_shipped_transcripts():
     from ucf import brain as B, case_types as CT, transcript as T
     segs = T.bundled("0oG8RyxtKTc")
     assert segs and len(segs) > 1000 and T.bundled_info("0oG8RyxtKTc")["channel"] == "Judge Stephanie Boyd"
-    assert len(list(T.BUNDLED.glob("*.json.gz"))) >= 59 and T.bundled("nonexistent") is None
-    plea = ("State versus John Doe. Did you review the application for deferred adjudication? You are charged with "
+    assert len(list(T.BUNDLED.glob("*.json.gz"))) >= 104 and T.bundled("nonexistent") is None
+    gold = json.loads((ROOT / "tests" / "data" / "boyd_case_labels.json").read_text(encoding="utf-8"))["cases"]
+    cache, ok_c, ok_h = {}, 0, 0
+    for g in gold:                       # 247 cases read by hand: the rules must stay at least this right
+        t = T.text_in(cache.setdefault(g["stream"], T.bundled(g["stream"])), g["in"] - 1, g["out"] + 1)
+        ok_c += CT.category(t) == g["category"]
+        ok_h += CT.hearing(t) == g["hearing"]
+    assert len(gold) >= 240 and ok_c / len(gold) >= 0.85 and ok_h / len(gold) >= 0.85, (ok_c, ok_h, len(gold))
+    plea = ("State versus John Doe. Did you review the application for deferred adjudication? You're charged with "
             "possession of a controlled substance. You can't possess a firearm. You have the right to appeal.")
     assert CT.category(plea) == "Drugs" and CT.hearing(plea) == "Plea & sentencing"
     pv = "The state filed a motion to revoke. He was on probation for driving while intoxicated third. Plea of true."

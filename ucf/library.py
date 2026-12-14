@@ -233,6 +233,17 @@ Hearing guide:
 {hguide}
 Cases are called like "Court is calling 2026 CR012083, State (of Texas) versus <name>" - that line is "in".
 The offence is read out as "charged with / the offense of / pleading true to ...".
+Real examples (Judge Boyd, 187th District Court):
+  "you're charged with possession of a controlled substance penalty group one less than one gram ... application for
+   deferred adjudication" -> Drugs / Plea & sentencing
+  "placed on deferred adjudication for the offense of evading arrest detention with a vehicle ... violated condition
+   number four ... true or not true?" -> DWI & Traffic / Probation violation
+  "motion to set bond ... the court will set your bond at $20,000" (offence never said) -> Probation & Bond / Bond & warrant
+  "agreed motion for continuance ... once you sign the reset form you're excused" -> its offence / Status / setting
+  "you are still under oath ... direct examination" in a murder case -> Violence & Weapons / Jury trial
+Score guide: 7-10 when the defendant or family speaks, tears, the judge lectures, a contested revocation ("not true"),
+prison versus treatment is decided or a long sentence falls; 4-6 a plain plea or revocation with an outcome;
+1-3 resets, continuances, warrants and paperwork with no outcome.
 Return ONLY JSON: {{"cases": [{{"name": "...", "charge": "...", "category": "...", "hearing": "...", "sub": "...", "in": "0:12:30",
 "out": "0:31:05", "score": 7, "story": "..."}}]}}
 

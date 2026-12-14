@@ -1,0 +1,1981 @@
+{
+"note": "Hand labels of 247 Judge Boyd cases (2026-12-14); text = data/transcripts/<stream> between in and out (s).",
+"cases": [
+{
+"stream": "-9kCKdPZKT8",
+"in": 260,
+"out": 1099,
+"category": "Violence & Weapons",
+"hearing": "Bond & warrant",
+"score": 6
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 1101,
+"out": 2962,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 2965,
+"out": 3146,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 3
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 3149,
+"out": 3606,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 3609,
+"out": 4165,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 4
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 4169,
+"out": 5046,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 5049,
+"out": 7120,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 7131,
+"out": 7549,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 7551,
+"out": 8046,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 8055,
+"out": 8449,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 8452,
+"out": 9452,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 9453,
+"out": 10462,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "-9kCKdPZKT8",
+"in": 10465,
+"out": 11056,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "-Mkx1kpphv8",
+"in": 2250,
+"out": 2856,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "-QDyy3FaL6k",
+"in": 1375,
+"out": 1967,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "-QDyy3FaL6k",
+"in": 1969,
+"out": 2561,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 4
+},
+{
+"stream": "-QDyy3FaL6k",
+"in": 2566,
+"out": 3448,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "-QDyy3FaL6k",
+"in": 3493,
+"out": 5418,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "-QDyy3FaL6k",
+"in": 5421,
+"out": 5784,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "-iIZGZZw4WU",
+"in": 70,
+"out": 1005,
+"category": "Violence & Weapons",
+"hearing": "Jury trial",
+"score": 6
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 105,
+"out": 1497,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 1500,
+"out": 2474,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 2477,
+"out": 5198,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 5205,
+"out": 5495,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 5513,
+"out": 6662,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 6665,
+"out": 8216,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 8219,
+"out": 8699,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "0oG8RyxtKTc",
+"in": 8701,
+"out": 9847,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "0siAjhcOQF8",
+"in": 400,
+"out": 1942,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "0siAjhcOQF8",
+"in": 1943,
+"out": 2675,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "0siAjhcOQF8",
+"in": 2680,
+"out": 5326,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "0siAjhcOQF8",
+"in": 5331,
+"out": 5755,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "1DmQCY4PYBY",
+"in": 833,
+"out": 1913,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "1DmQCY4PYBY",
+"in": 1915,
+"out": 2431,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "1DmQCY4PYBY",
+"in": 2433,
+"out": 3496,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "1DmQCY4PYBY",
+"in": 3499,
+"out": 4551,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "1DmQCY4PYBY",
+"in": 4554,
+"out": 5598,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "2UB4ZvHNKk4",
+"in": 521,
+"out": 1709,
+"category": "Violence & Weapons",
+"hearing": "Jury trial",
+"score": 8
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 949,
+"out": 2779,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 2785,
+"out": 4198,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 4601,
+"out": 4776,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 2
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 4845,
+"out": 5267,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 5274,
+"out": 6689,
+"category": "Theft & Fraud",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 6695,
+"out": 7620,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 7623,
+"out": 8113,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 8116,
+"out": 8979,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 8981,
+"out": 9467,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "2ke8yWbgfnk",
+"in": 9471,
+"out": 9921,
+"category": "Theft & Fraud",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 4653,
+"out": 5946,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 5949,
+"out": 7197,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 7215,
+"out": 7777,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 7778,
+"out": 8292,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 8293,
+"out": 10109,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 10110,
+"out": 10571,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "3Ii1fYvi6Kk",
+"in": 10573,
+"out": 10928,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "3MCzVMiTglE",
+"in": 1494,
+"out": 2884,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "3MCzVMiTglE",
+"in": 2887,
+"out": 4402,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "3MCzVMiTglE",
+"in": 4407,
+"out": 5962,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "3MCzVMiTglE",
+"in": 5963,
+"out": 6769,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "3MCzVMiTglE",
+"in": 6772,
+"out": 8588,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 7
+},
+{
+"stream": "3MCzVMiTglE",
+"in": 8590,
+"out": 9376,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "4IG0RJ6EDtE",
+"in": 1297,
+"out": 2340,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 1209,
+"out": 1970,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 1972,
+"out": 3790,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 3794,
+"out": 4480,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 4485,
+"out": 5027,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 5031,
+"out": 5751,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 5756,
+"out": 8128,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 8130,
+"out": 9096,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 9102,
+"out": 9838,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 9840,
+"out": 10122,
+"category": "DWI & Traffic",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 10139,
+"out": 10704,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "53RNRJy3j9A",
+"in": 10709,
+"out": 11606,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 3532,
+"out": 4282,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 4285,
+"out": 6574,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 6576,
+"out": 7343,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 7349,
+"out": 7580,
+"category": "Violence & Weapons",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 7584,
+"out": 9502,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 9516,
+"out": 9856,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 9858,
+"out": 10427,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "5C7tH8UVWPk",
+"in": 10948,
+"out": 11434,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 613,
+"out": 3436,
+"category": "Violence & Weapons",
+"hearing": "Competency & mental health",
+"score": 4
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 3438,
+"out": 3781,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 3
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 3783,
+"out": 4345,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 4
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 4350,
+"out": 6735,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 6737,
+"out": 7485,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 7640,
+"out": 8760,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 8765,
+"out": 9128,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 9131,
+"out": 10542,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "5Is0yJGRoYI",
+"in": 10546,
+"out": 10847,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 1451,
+"out": 2537,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 5
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 2543,
+"out": 6046,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 6049,
+"out": 7023,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 7025,
+"out": 7955,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 7960,
+"out": 8381,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 3
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 8386,
+"out": 9024,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 9025,
+"out": 9446,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "5sRwDTvCJEM",
+"in": 9447,
+"out": 10174,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 2264,
+"out": 2823,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 2825,
+"out": 5544,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 5546,
+"out": 5902,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 5906,
+"out": 6551,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 6555,
+"out": 7694,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 7696,
+"out": 9157,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 9167,
+"out": 9426,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 9429,
+"out": 10201,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 10202,
+"out": 11129,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "7JFazJ9tbiQ",
+"in": 11135,
+"out": 11568,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 1663,
+"out": 3082,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 3085,
+"out": 3995,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 3997,
+"out": 4444,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 4447,
+"out": 5424,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 5430,
+"out": 6488,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 6490,
+"out": 8224,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 8228,
+"out": 8795,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 4
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 8799,
+"out": 9545,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "0hDg1FcbF3o",
+"in": 9547,
+"out": 10281,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 105,
+"out": 1040,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 1044,
+"out": 1453,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 1456,
+"out": 2776,
+"category": "DWI & Traffic",
+"hearing": "Bond & warrant",
+"score": 5
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 2778,
+"out": 5691,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 5696,
+"out": 6630,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 6632,
+"out": 8228,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 8230,
+"out": 8681,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "9TQcWf_XA_Q",
+"in": 8684,
+"out": 9147,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 3134,
+"out": 4718,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 4720,
+"out": 5241,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 5249,
+"out": 5658,
+"category": "Drugs",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 5661,
+"out": 6621,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 6623,
+"out": 7201,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 7205,
+"out": 8098,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 8102,
+"out": 8508,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 8512,
+"out": 10031,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 10036,
+"out": 10643,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 10647,
+"out": 11367,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 11372,
+"out": 11695,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 5
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 11696,
+"out": 11986,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "9rWTkqvbkcY",
+"in": 11988,
+"out": 12368,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "BLtJn8XTfzA",
+"in": 631,
+"out": 860,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "BLtJn8XTfzA",
+"in": 864,
+"out": 1845,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "BLtJn8XTfzA",
+"in": 1848,
+"out": 2492,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "BLtJn8XTfzA",
+"in": 2496,
+"out": 4961,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 3888,
+"out": 5557,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 5
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 5559,
+"out": 6565,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 6568,
+"out": 8636,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 8639,
+"out": 10270,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 8
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 10273,
+"out": 10610,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 10617,
+"out": 11257,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "BTI5Ydgo7-E",
+"in": 11259,
+"out": 11789,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "BiVIxLoF7uc",
+"in": 3830,
+"out": 6452,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 7
+},
+{
+"stream": "BiVIxLoF7uc",
+"in": 6455,
+"out": 6623,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 1
+},
+{
+"stream": "BiVIxLoF7uc",
+"in": 6625,
+"out": 10219,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "BiVIxLoF7uc",
+"in": 10221,
+"out": 11097,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 1081,
+"out": 3523,
+"category": "Drugs",
+"hearing": "Status / setting",
+"score": 5
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 3528,
+"out": 4513,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 4520,
+"out": 5160,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 4
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 5248,
+"out": 6159,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 6162,
+"out": 7320,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 7322,
+"out": 8788,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 8792,
+"out": 9201,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 9204,
+"out": 9719,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 9723,
+"out": 10068,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "CQDGnKFUHjA",
+"in": 10293,
+"out": 10671,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 2382,
+"out": 3112,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 3115,
+"out": 3457,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 3460,
+"out": 3955,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 3961,
+"out": 4354,
+"category": "Theft & Fraud",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 4359,
+"out": 4682,
+"category": "Theft & Fraud",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 4683,
+"out": 5211,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "CqAKrxLobT0",
+"in": 5217,
+"out": 6501,
+"category": "Theft & Fraud",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "E91LxkOubbg",
+"in": 2940,
+"out": 3094,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 1
+},
+{
+"stream": "E91LxkOubbg",
+"in": 3097,
+"out": 4081,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "E91LxkOubbg",
+"in": 4088,
+"out": 5656,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "E91LxkOubbg",
+"in": 5660,
+"out": 7112,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "E91LxkOubbg",
+"in": 7116,
+"out": 7668,
+"category": "Probation & Bond",
+"hearing": "Jury trial",
+"score": 5
+},
+{
+"stream": "E91LxkOubbg",
+"in": 7671,
+"out": 8747,
+"category": "Violence & Weapons",
+"hearing": "Jury trial",
+"score": 5
+},
+{
+"stream": "EgscyTAs7zM",
+"in": 347,
+"out": 1094,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "EgscyTAs7zM",
+"in": 1096,
+"out": 1889,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "EgscyTAs7zM",
+"in": 1892,
+"out": 3434,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "EgscyTAs7zM",
+"in": 3437,
+"out": 4143,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "EgscyTAs7zM",
+"in": 4154,
+"out": 4567,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "EzhjLf3nmlw",
+"in": 287,
+"out": 1167,
+"category": "Violence & Weapons",
+"hearing": "Jury trial",
+"score": 7
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 828,
+"out": 1581,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 1584,
+"out": 1857,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 1858,
+"out": 4255,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 7
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 4259,
+"out": 6394,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 7
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 6401,
+"out": 7675,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 7677,
+"out": 9869,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 9873,
+"out": 10380,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 10383,
+"out": 11878,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "GEXRH4zY2m0",
+"in": 11882,
+"out": 12674,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "GMFtr7ec1uc",
+"in": 570,
+"out": 3612,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "GMFtr7ec1uc",
+"in": 3614,
+"out": 4097,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "GMFtr7ec1uc",
+"in": 4101,
+"out": 4700,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 1830,
+"out": 3536,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 6
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 3539,
+"out": 4122,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 4126,
+"out": 4671,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 4673,
+"out": 5295,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 5
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 5298,
+"out": 5847,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 3
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 5851,
+"out": 6805,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 6808,
+"out": 7619,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 7624,
+"out": 8034,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 8036,
+"out": 8232,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 2
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 8234,
+"out": 9322,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 9324,
+"out": 9612,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 3
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 9614,
+"out": 9776,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 2
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 9881,
+"out": 10315,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 3
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 10396,
+"out": 10646,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 2
+},
+{
+"stream": "GUOzwzGiPYU",
+"in": 10648,
+"out": 10906,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 3
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 732,
+"out": 3060,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 7
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 3084,
+"out": 4242,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 4244,
+"out": 4739,
+"category": "DWI & Traffic",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 4750,
+"out": 6606,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 6608,
+"out": 7955,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 8024,
+"out": 9887,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "HIAvnxBgyPU",
+"in": 9889,
+"out": 10375,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 390,
+"out": 1033,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 1036,
+"out": 2958,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 2967,
+"out": 3190,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 3202,
+"out": 3803,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 3805,
+"out": 4205,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 4215,
+"out": 5129,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 5130,
+"out": 6478,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 6481,
+"out": 6745,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 6750,
+"out": 6877,
+"category": "Drugs",
+"hearing": "Probation violation",
+"score": 2
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 6880,
+"out": 7195,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 3
+},
+{
+"stream": "HKURkJmb-K8",
+"in": 7197,
+"out": 7829,
+"category": "Probation & Bond",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 4931,
+"out": 5490,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 5495,
+"out": 6814,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 6816,
+"out": 8114,
+"category": "DWI & Traffic",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 8114,
+"out": 9752,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 6
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 9754,
+"out": 11019,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 11022,
+"out": 12030,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 12034,
+"out": 12997,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "H_U5OxCG1Nc",
+"in": 12999,
+"out": 13804,
+"category": "Violence & Weapons",
+"hearing": "Plea & sentencing",
+"score": 7
+},
+{
+"stream": "Hh747oFnOig",
+"in": 3215,
+"out": 4121,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "Hh747oFnOig",
+"in": 4124,
+"out": 5451,
+"category": "Violence & Weapons",
+"hearing": "Probation violation",
+"score": 4
+},
+{
+"stream": "Hh747oFnOig",
+"in": 5462,
+"out": 7177,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 5
+},
+{
+"stream": "Hh747oFnOig",
+"in": 7180,
+"out": 8248,
+"category": "DWI & Traffic",
+"hearing": "Status / setting",
+"score": 6
+},
+{
+"stream": "IIBCPF8etI8",
+"in": 313,
+"out": 1097,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "IIBCPF8etI8",
+"in": 1099,
+"out": 3654,
+"category": "Probation & Bond",
+"hearing": "Plea & sentencing",
+"score": 6
+},
+{
+"stream": "IIBCPF8etI8",
+"in": 3657,
+"out": 4805,
+"category": "Violence & Weapons",
+"hearing": "Jury trial",
+"score": 6
+},
+{
+"stream": "JBwPH3w0qaI",
+"in": 255,
+"out": 907,
+"category": "Drugs",
+"hearing": "Plea & sentencing",
+"score": 4
+},
+{
+"stream": "JBwPH3w0qaI",
+"in": 909,
+"out": 1348,
+"category": "Probation & Bond",
+"hearing": "Bond & warrant",
+"score": 3
+},
+{
+"stream": "JBwPH3w0qaI",
+"in": 1352,
+"out": 1885,
+"category": "Probation & Bond",
+"hearing": "Status / setting",
+"score": 3
+},
+{
+"stream": "JBwPH3w0qaI",
+"in": 1888,
+"out": 3060,
+"category": "Violence & Weapons",
+"hearing": "Status / setting",
+"score": 4
+},
+{
+"stream": "JBwPH3w0qaI",
+"in": 3071,
+"out": 3506,
+"category": "Theft & Fraud",
+"hearing": "Plea & sentencing",
+"score": 4
+}
+]
+}
