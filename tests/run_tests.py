@@ -3060,6 +3060,46 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t87_sovereign_files_pack():
+    """Sovereign Files v11 (2026-12-15): own pack (pack.json, not in stream style lists), script tags parse, pre-render
+    checks catch long V blocks / a SENTENCE the judge never said / a colour another pack uses / a missing ai33 voice."""
+    import importlib.util, json as _j
+    d = ROOT / "styles" / "sovereign_files_v11"
+    assert (d / "pack.json").exists() and not (d / "style.json").exists()
+    spec = importlib.util.spec_from_file_location("sfs", d / "engine" / "sf_script.py")
+    S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+    pack = _j.loads((d / "pack.json").read_text(encoding="utf-8"))
+    segs = [{"start": 341.0, "end": 346.0, "text": "you knew the rules"},
+            {"start": 440.0, "end": 446.0, "text": "I sentence you to six years deferred adjudication"}]
+    good = ("[COLD OPEN 00:05:41 to 00:06:06]\nV1 He came to court hoping for one more chance.\n"
+            "[LABEL: March 2024, Houston]\nV2 The state agreed he needed treatment.\n[SPEAKER: JUDGE BOYD]\n[KEY]\n"
+            "[SENTENCE: six years deferred adjudication]\n[CLIP 00:07:20 to 00:07:36]\n[END]\n")
+    items, errs = S.parse(good)
+    assert not errs and items[0]["kind"] == "cold_open" and items[-1]["kind"] == "end", (items, errs)
+    voice = {1: 4.0, 2: 3.0}
+    ok = S.check(items, variant="full_story", pack=pack, source_len=900, segs=segs, voice=voice,
+                 facts="March 2024 Houston", other_packs={"colors": set(), "hashes": {}, "voices": {}}, test=True)
+    assert not ok, ok
+    bad = good.replace("six years deferred", "ten years in prison").replace(
+        "V2 The state", "V2 " + "word " * 50 + "The state")
+    items, _ = S.parse(bad)
+    errs = " | ".join(S.check(items, variant="full_story", pack=pack, source_len=900, segs=segs, voice=voice,
+                              facts="March 2024 Houston", other_packs={"colors": set(), "hashes": {}, "voices": {}}, test=True))
+    assert "45" in errs and "SENTENCE" in errs.upper(), errs
+    clash = {"colors": {pack["palette"]["gold"].upper()}, "hashes": {}, "voices": {}}
+    errs = " | ".join(S.check(S.parse(good)[0], variant="full_story", pack=pack, source_len=900, segs=segs, voice=voice,
+                              facts="March 2024 Houston", other_packs=clash, test=True))
+    assert "palette" in errs, errs
+    others = S.other_packs(ROOT, "sovereign_files_v11")
+    for k in ("navy", "gold", "red"):
+        assert pack["palette"][k].upper() not in others["colors"], k
+    assert not any(S.shared_files(d, others).values())
+    if not pack["voice"].get("ai33_voice"):
+        errs = " | ".join(S.check(S.parse(good)[0], variant="full_story", pack=pack, source_len=900, segs=segs, voice=voice,
+                                  facts="March 2024 Houston", other_packs={"colors": set(), "hashes": {}, "voices": {}}))
+        assert "ai33" in errs, errs
+
+
 def t86_v11_competitor_editing():
     """Owner 2026-12-15: v11 zoomed too much - edit like the best new court channels: judge | defendant split screen for the
     whole hearing, push-in only on the outcome line (1.06x), no 20-s push-in breaker; QC does not fail the long steady shot.
@@ -4010,6 +4050,7 @@ def main():
     check(84, "case types + shipped Judge Boyd transcripts", t84_case_types_and_shipped_transcripts)
     check(85, "channel lanes + case autopilot + Excel record", t85_channel_lanes_autopilot_record)
     check(86, "v11 competitor editing + title/thumbnail rules", t86_v11_competitor_editing)
+    check(87, "Sovereign Files v11 pack + script checks", t87_sovereign_files_pack)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
