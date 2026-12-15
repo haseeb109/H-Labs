@@ -8,8 +8,10 @@ Own pack for the Sovereign Files channel. Nothing here is shared with Trial Tale
 - Fonts: Barlow Condensed (labels, cards), Lato (captions). OFL licences in `assets/fonts/`.
 - Sounds: `assets/sounds/sf_whoosh.wav`, `sf_hit.wav`, made by `sf_gfx.make_sounds()`.
 - Music: put SF-only tracks in `music/` (plays only under narration).
-- Voice: JSF Labs (https://www.jsflabs.io/docs/api/text-to-speech). Key on each PC in `~/.config/umf/jsflabs.env` as
-  `JSFLABS_API_KEY=jsf_...` (never in the repo or chat). Set `voice.voice_id` in `pack.json` to the SF-only voice
+- Voice: JSF Labs (https://www.jsflabs.io/docs/api/text-to-speech). Key: Studio > Settings > API keys (same JSF Labs key as
+  every channel), file `~/.config/umf/jsflabs.env` as
+  `JSFLABS_API_KEY=jsf_...` (never in the repo or chat). Voice: Studio > Settings > Channel voices > Sovereign Files v11
+  (or `voice.voice_id` in `pack.json`), an SF-only voice
   (`jsf_default_...` or a cloned `jsf_...`); find one with `python tools/sovereign_files.py voices --language en --gender male`.
   Over 5,000 characters needs `--confirm-tts` (ask Sardar first).
 

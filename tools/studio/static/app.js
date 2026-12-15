@@ -164,12 +164,13 @@ function renderQueue() {
         <div class="kv"><span>Video decode</span><span class="${m.decode === "CPU" ? "" : "good"}">${m.decode === "CPU" ? "CPU" : "GPU · " + esc((m.decode || "").toUpperCase())}</span></div>
         <div class="kv"><span>Download quality</span><span class="good">${m.min_height || 720}p minimum</span></div>
         <div class="kv"><span>Hive key</span><span class="${m.keys && m.keys.hive ? "good" : "badtext"}">${m.keys && m.keys.hive ? "Set" : "Missing"}</span></div>
-        <div class="kv"><span>ai33 key</span><span class="${m.keys && m.keys.ai33 ? "good" : "badtext"}">${m.keys && m.keys.ai33 ? "Set" : "Missing"}</span></div>
+        <div class="kv"><span>JSF Labs key (voice)</span><span class="${m.keys && m.keys.jsflabs ? "good" : "badtext"}">${m.keys && m.keys.jsflabs ? "Set" : "Missing"}</span></div>
+        <div class="kv"><span>ai33 key (backup)</span><span class="${m.keys && m.keys.ai33 ? "good" : "muted"}">${m.keys && m.keys.ai33 ? "Set" : "Not set (optional)"}</span></div>
         <div class="kv"><span>Free disk</span><span class="${free < 20 ? "badtext" : ""}">${free} GB</span></div>`}
       </section>
       <section class="card"><h2>Needs attention</h2>
         ${bad ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>${bad} stream(s) with a failure</b><div class="small muted">Retry from the Finished list - the download is kept.</div></div></div>` : ""}
-        ${!m.checking && m.keys && (!m.keys.hive || !m.keys.ai33) ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>API key missing</b><div class="small muted">Open Settings to add it.</div></div></div>` : ""}
+        ${!m.checking && m.keys && (!m.keys.hive || !m.keys.jsflabs) ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>API key missing</b><div class="small muted">Open Settings to add it.</div></div></div>` : ""}
         ${free && free < 20 ? `<div class="attn"><span class="dot" style="background:var(--warn)"></span><div><b>Disk almost full</b><div class="small muted">Delete uploaded videos from the output folder.</div></div></div>` : ""}
         ${m.smoke && m.smoke.fails ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>Smoke test: ${m.smoke.fails} problem(s) on this PC</b><div class="small muted">${esc(m.smoke.first_fail)} (${esc(m.smoke.date)}) — H Labs.bat → option 6, or option u to undo the last update.</div></div></div>` : ""}
         <div class="attn"><span class="dot" style="background:var(--ok)"></span><div><b>Finished videos</b><div class="small"><a href="#library">Open the library</a></div></div></div>
@@ -529,6 +530,7 @@ function renderSettings() {
   <div class="content"><section class="col-main">
     ${updateCard()}${accessCard()}
     <section class="card"><h2>API keys</h2>${st.keys.map(keyRow).join("")}</section>
+    ${voicesCard(st)}
     <section class="card"><h2 style="display:block;width:100%">B-roll source <span class="small muted">(stock footage for the documentary styles)</span></h2>
       <div class="seg" role="radiogroup" aria-label="B-roll source" style="margin-top:8px">${[["auto", "Both (API first, then my folder)"], ["api", "Pexels / Pixabay only"], ["folder", "My folder only"]].map(([k, t]) =>
         `<button type="button" role="radio" aria-checked="${st.broll_source === k}" onclick="saveBroll({broll_source:'${k}'})">${t}</button>`).join("")}</div>
@@ -557,6 +559,40 @@ function renderSettings() {
   clearTimeout(renderSettings.t);
   if (stock.running) renderSettings.t = setTimeout(async () => { if (S.view === "settings") { S.settings.stock = await api("/api/stock");
     if (!S.settings.stock.running) S.settings = await api("/api/settings"); renderSettings(); } }, 2000);
+}
+/* ---- channel voices (2026-12-15): one JSF Labs voice id per channel, saved on this PC (config.local.json) */
+function voicesCard(st) {
+  const jsfKey = (st.keys || []).some((k) => k.id === "jsflabs" && k.set);
+  const opts = (S.jsfVoices || []).map((v) => `<option value="${esc(v.voice_id)}">${esc(v.name)} · ${esc(v.gender)} · ${esc(v.locale)}</option>`).join("");
+  const row = (c) => `<div class="keyrow">
+      <div><b>${esc(c.name)}</b><div class="small muted mono">${esc(c.id)}${c.source ? " · " + esc(c.source) : ""}</div></div>
+      <span class="${c.voice_id ? "good" : "badtext"}" style="min-width:70px">${c.voice_id ? "✓ Set" : "No voice"}</span>
+      <input type="text" id="voice_${esc(c.id)}" list="jsfvoices" placeholder="jsf_default_..." value="${esc(c.voice_id || "")}" autocomplete="off" spellcheck="false">
+      <button class="btn primary" onclick="saveVoice('${esc(c.id)}')">Save</button></div>`;
+  return `<section class="card"><h2 style="display:block;width:100%">Channel voices <span class="small muted">(JSF Labs voice id for each channel's voice-over)</span></h2>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 12px">
+      <select id="jsflang">${[["en", "English"], ["ur", "Urdu"], ["hi", "Hindi"], ["ar", "Arabic"], ["es", "Spanish"], ["", "All languages"]].map(([k, t]) =>
+        `<option value="${k}" ${(S.jsfLang ?? "en") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <select id="jsfgender">${[["", "Any voice"], ["male", "Male"], ["female", "Female"]].map(([k, t]) =>
+        `<option value="${k}" ${(S.jsfGender || "") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+      <button class="btn" onclick="loadJsfVoices()" ${jsfKey ? "" : "disabled"}>${S.jsfLoading ? "Loading..." : "Load JSF Labs voices"}</button>
+      <span class="small ${jsfKey ? "muted" : "badtext"}">${jsfKey ? (S.jsfVoices ? `${S.jsfVoices.length} voices loaded - click a box below and pick one, or paste an id` : "Free: listing voices costs no characters.") : "Add the JSF Labs key above first."}</span></div>
+    <datalist id="jsfvoices">${opts}</datalist>
+    ${(st.voices || []).map(row).join("")}
+    <div class="small muted" style="margin-top:8px">Saved on this PC only. A channel with no voice uses the ai33 backup (if its key is set) or this PC's local voice.</div>
+  </section>`;
+}
+async function loadJsfVoices() {
+  S.jsfLang = $("jsflang").value; S.jsfGender = $("jsfgender").value; S.jsfLoading = true; renderSettings();
+  const r = await api(`/api/jsf-voices?language=${encodeURIComponent(S.jsfLang)}&gender=${encodeURIComponent(S.jsfGender)}`);
+  S.jsfLoading = false;
+  if (r.error) { renderSettings(); return toast(r.error); }
+  S.jsfVoices = r.voices; renderSettings(); toast(`${r.voices.length} JSF Labs voices`);
+}
+async function saveVoice(id) {
+  const r = await api("/api/voices", { style: id, voice_id: $("voice_" + id).value.trim() });
+  if (r.error) return toast(r.error);
+  S.settings.voices = r.voices; renderSettings(); toast("Voice saved for this channel");
 }
 async function saveKey(id) {
   const v = $("key_" + id).value.trim(); if (!v) return toast("Paste the key first");

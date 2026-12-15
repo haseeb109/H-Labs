@@ -29,8 +29,8 @@ os.environ.setdefault("PYTHONUTF8", "1")
 WIN = os.name == "nt"
 OFFLINE = "--offline" in sys.argv
 KEYS = Path.home() / ".config" / "umf"
-KEY_FILES = {"hive.env": "HIVE_API_KEY", "ai33.env": "AI33_API_KEY"}
-HOSTS = {"ai33 (AI voice)": "https://api.ai33.pro", "Hive (brain)": "https://api-cdn.thehive.ai"}
+KEY_FILES = {"hive.env": "HIVE_API_KEY", "jsflabs.env": "JSFLABS_API_KEY"}     # 2026-12-15: JSF Labs voice; ai33 optional
+HOSTS = {"JSF Labs (AI voice)": "https://www.jsflabs.io", "Hive (brain)": "https://api-cdn.thehive.ai"}
 PROBE_URL = "https://www.youtube.com/watch?v=jNQXAC9IVRw"            # the first YouTube video: tiny, never goes away
 SMOKE_URL = "https://www.youtube.com/watch?v=aqz-KE-bpKQ"            # Big Buck Bunny (Blender, 4K): a public 720p+ video
 SETUP = "Setup.bat" if WIN else "the setup"

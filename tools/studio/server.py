@@ -33,7 +33,7 @@ QFILE = STATE / "studio_queue.json"
 OUT = ROOT / "output"
 WIN = os.name == "nt"
 STAGES = ["Download", "Transcript", "Plan", "Render", "Finish"]
-KEY_FILES = {"hive.env": "HIVE_API_KEY", "ai33.env": "AI33_API_KEY"}
+KEY_FILES = {"hive.env": "HIVE_API_KEY", "jsflabs.env": "JSFLABS_API_KEY", "ai33.env": "AI33_API_KEY"}   # ai33: optional
 
 
 def stage_index(name):
@@ -556,6 +556,21 @@ def _duration(p):
     return _dur_cache[key]
 
 
+def script_packs():
+    """Script-driven packs (styles/*/pack.json, e.g. Sovereign Files): not stream styles, but channels with a voice."""
+    out = []
+    for f in sorted((ROOT / "styles").glob("*/pack.json")):
+        if (f.parent / "style.json").exists():
+            continue
+        try:
+            d = json.loads(f.read_text(encoding="utf-8"))
+            out.append({"id": f.parent.name, "name": d.get("name", f.parent.name),
+                        "voice": ((d.get("voice") or {}).get("voice_id") or "")})
+        except (OSError, ValueError, AttributeError):
+            pass
+    return out
+
+
 def styles():
     out = []
     for f in sorted((ROOT / "styles").glob("*/style.json")):
@@ -725,8 +740,10 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
 KEY_SPECS = [
     {"id": "hive", "label": "Hive (brain)", "file": "hive.env", "var": "HIVE_API_KEY", "need": True,
      "help": "The brain that plans the videos."},
-    {"id": "ai33", "label": "ai33 (AI voice)", "file": "ai33.env", "var": "AI33_API_KEY", "need": True,
-     "help": "Narrator / voice-over."},
+    {"id": "jsflabs", "label": "JSF Labs (AI voice)", "file": "jsflabs.env", "var": "JSFLABS_API_KEY", "need": True,
+     "help": "Narrator / voice-over of every channel (key starts with jsf_). Pick each channel's voice under Channel voices."},
+    {"id": "ai33", "label": "ai33 (optional backup voice)", "file": "ai33.env", "var": "AI33_API_KEY", "need": False,
+     "help": "Only used when the JSF Labs key or voice is missing."},
     {"id": "pexels", "label": "Pexels (stock B-roll)", "file": "pexels.env", "var": "PEXELS_API_KEY", "need": False,
      "help": "Free key: pexels.com/api"},
     {"id": "pixabay", "label": "Pixabay (stock B-roll)", "file": "pixabay.env", "var": "PIXABAY_API_KEY", "need": False,
@@ -903,7 +920,7 @@ def settings_get():
         local = {}
     lib = local.get("media_library", "")
     bf = local.get("broll_folder", "")
-    out = {"keys": keys_status(), "media_library": lib, "library": None, "stock": stock_status(),
+    out = {"keys": keys_status(), "voices": channel_voices(), "media_library": lib, "library": None, "stock": stock_status(),
            "broll_source": local.get("broll_source", "auto"), "broll_folder": bf,
            "broll_folder_clips": len(stock.folder_clips(bf)) if bf else 0}
     if lib and Path(lib).is_dir():
@@ -939,6 +956,69 @@ def settings_set(d):
         local["broll_source"] = d["broll_source"]
     p.write_text(json.dumps(local, indent=2), encoding="utf-8")
     return settings_get()
+
+
+# ---------------------------------------------------------------- channel voices (2026-12-15)
+# Every channel (editing style) has its own JSF Labs voice id. Saved in config.local.json "jsflabs_voices" (this PC, not git);
+# a style.json "config": {"jsflabs_voice": ...} is the default when this PC has none.
+VOICE_RX = re.compile(r"^jsf_[A-Za-z0-9_\-]{3,80}$")
+_JSF_CACHE = {}
+
+
+def channel_voices():
+    try:
+        local = json.loads(_local_cfg_path().read_text(encoding="utf-8")).get("jsflabs_voices") or {}
+    except (OSError, ValueError, AttributeError):
+        local = {}
+    out = []
+    for s in styles():
+        try:
+            dflt = ((json.loads((ROOT / "styles" / s["id"] / "style.json").read_text(encoding="utf-8")).get("config") or {})
+                    .get("jsflabs_voice") or "")
+        except (OSError, ValueError, AttributeError):
+            dflt = ""
+        mine = str(local.get(s["id"]) or "") if isinstance(local, dict) else ""
+        out.append({"id": s["id"], "name": s["name"], "voice_id": mine or dflt,
+                    "source": "this PC" if mine else ("style default" if dflt else "")})
+    for s in script_packs():                     # Sovereign Files: its pack.json voice, else this PC's
+        mine = str(local.get(s["id"]) or "") if isinstance(local, dict) else ""
+        out.append({"id": s["id"], "name": s["name"], "voice_id": s["voice"] or mine,
+                    "source": "pack.json" if s["voice"] else ("this PC" if mine else "")})
+    return out
+
+
+def set_channel_voice(style, voice_id):
+    if style not in {s["id"] for s in styles()} | {p["id"] for p in script_packs()}:
+        raise ValueError("unknown channel")
+    v = str(voice_id or "").strip()
+    if v and not VOICE_RX.match(v):
+        raise ValueError("a JSF Labs voice id starts with jsf_ (e.g. jsf_default_henry) - copy it from the list")
+    p = _local_cfg_path()
+    try:
+        local = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        local = {}
+    vm = local.get("jsflabs_voices") if isinstance(local.get("jsflabs_voices"), dict) else {}
+    if v:
+        vm[style] = v
+    else:
+        vm.pop(style, None)
+    local["jsflabs_voices"] = vm
+    p.write_text(json.dumps(local, indent=2), encoding="utf-8")
+    return channel_voices()
+
+
+def jsf_voices(language="en", gender=""):
+    """The JSF Labs voice catalog (free call with this PC's key), kept 1 h per filter."""
+    from ucf import jsflabs
+    k = (language or "", gender or "")
+    hit = _JSF_CACHE.get(k)
+    if hit and time.time() - hit[0] < 3600:
+        return hit[1]
+    rows = [{f: v.get(f, "") for f in ("voice_id", "name", "gender", "language_name", "locale")}
+            for v in jsflabs.voices(language=language or None, gender=gender or None)]
+    _JSF_CACHE[k] = (time.time(), rows)
+    return rows
 
 
 def stock_start(tags=None, count=8):
@@ -1157,6 +1237,12 @@ def make_handler(studio):
                     return self._send(200, autopilot_get(studio))
                 if u.path == "/api/settings":
                     return self._send(200, settings_get())
+                if u.path == "/api/jsf-voices":
+                    try:
+                        return self._send(200, {"voices": jsf_voices((q.get("language") or ["en"])[0][:5],
+                                                                     (q.get("gender") or [""])[0][:6])})
+                    except Exception as e:     # noqa - no key / key refused / offline: a clear line in the page
+                        return self._send(200, {"error": str(e)[:300]})
                 if u.path == "/api/access":
                     from ucf import access
                     return self._send(200, access.status())
@@ -1225,6 +1311,11 @@ def make_handler(studio):
                         return self._send(200, {"set": set_key(d.get("id"), d.get("value")), "keys": keys_status()})
                     except ValueError as e:
                         return self._send(400, {"error": str(e)})
+                if u.path == "/api/voices":
+                    try:
+                        return self._send(200, {"voices": set_channel_voice(d.get("style"), d.get("voice_id"))})
+                    except (ValueError, OSError) as e:
+                        return self._send(400, {"error": str(e)[:200]})
                 if u.path == "/api/settings":
                     try:
                         return self._send(200, settings_set(d))

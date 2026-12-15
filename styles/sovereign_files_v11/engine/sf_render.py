@@ -67,6 +67,15 @@ class Job:
         self.job = Path(job_dir)
         self.pdir = Path(pack_dir)
         self.pack = json.loads((self.pdir / "pack.json").read_text(encoding="utf-8"))
+        if not (self.pack["voice"].get("voice_id") or "").strip():
+            # Studio > Settings > Channel voices saves this PC's voice in config.local.json "jsflabs_voices"
+            try:
+                lc = json.loads((self.pdir.parent.parent / "config.local.json").read_text(encoding="utf-8-sig"))
+                v = (lc.get("jsflabs_voices") or {}).get(self.pdir.name)
+                if v:
+                    self.pack["voice"]["voice_id"] = str(v).strip()
+            except (OSError, ValueError, AttributeError):
+                pass
         self.variant = variant
         self.v = self.pack["variants"][variant]
         self.t = self.pack["timing"]

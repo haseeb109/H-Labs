@@ -280,7 +280,7 @@ def parse_args(argv=None):
     ap.add_argument("--mode", help="run mode: 30 (20-40 min videos) | 60 (50-70 min) | all (one video per case, ranked) | "
                                    "clips (one clean clip per case + editor guide, no overlays / voice / watermark) | "
                                    "asis (the WHOLE video re-edited as ONE video: no case selection, nothing skipped)")
-    ap.add_argument("--tts", help="force one TTS provider (ai33|voicestudio|say|dummy)")
+    ap.add_argument("--tts", help="force one TTS provider (jsflabs|ai33|piper|sapi|voicestudio|say|dummy)")
     ap.add_argument("--no-watermark", action="store_true", help="skip the anti-copy watermark for this run")
     ap.add_argument("--broll-folder", help="folder of your own stock / B-roll clips for this run (styles that use B-roll)")
     ap.add_argument("--music-folder", help="folder of music files for this run (any names; styles with a music bed)")
@@ -732,6 +732,42 @@ def _sheet_defaults(v):
     v.setdefault("tags", [])
 
 
+def _voice_preflight(cfg, need):
+    """2026-12-15 owner: JSF Labs is the voice of every channel, ai33 only an optional backup. Before the render: the JSF key
+    works (free call) and this channel has a voice id; else ai33 when its key is set, else the local voice on this PC."""
+    from ucf import jsflabs, tts as _T
+    order = list(cfg.get("tts_order") or [])
+    if order and order[0] == "jsflabs":
+        vid = (cfg.get("jsflabs_voice") or "").strip()
+        if not vid:
+            why = f"no JSF Labs voice id for this channel ({cfg.get('style')}) - Studio > Settings > Channel voices"
+        elif not vid.startswith("jsf_"):
+            why = f"voice id {vid!r} is not a JSF Labs id (jsf_...) - Studio > Settings > Channel voices"
+        else:
+            ok, why = jsflabs.check_key()
+            if ok:
+                if not config.api_key("AI33_API_KEY", "ai33.env"):     # no ai33 key: never try it line by line
+                    cfg["tts_order"] = [x for x in order if x != "ai33"]
+                return ui(f"  voice: JSF Labs {vid} ({need:,} characters this run)")
+        rest = [x for x in order if x != "jsflabs"]
+        ai33_key = bool(config.api_key("AI33_API_KEY", "ai33.env"))
+        if ai33_key and "ai33" in rest:
+            cfg["tts_order"] = ["ai33"] + [x for x in rest if x != "ai33"]
+            ui(f"  WARNING: JSF Labs voice not used: {why}")
+            ui("  -> this run uses the ai33 voice (backup). Fix JSF Labs in Studio > Settings for the channel's own voice.")
+            return _ai33_preflight(cfg, need)
+        if cfg.get("voice_local_fallback", True) and (_T.piper_ok() or os.name == "nt"):
+            cfg["tts_order"] = _T.LOCAL_ORDER + [x for x in rest if x not in ("ai33", *_T.LOCAL_ORDER)]
+            ui(f"  WARNING: JSF Labs voice not used: {why}")
+            ui(f"  -> this run uses the LOCAL AI voice on this PC (Piper {cfg.get('piper_voice', 'en_US-ryan-high')}"
+               f"{', Windows voice as backup' if os.name == 'nt' else ''}). Fix JSF Labs in Studio > Settings.")
+            return
+        sys.exit(f"STOP: the voice (JSF Labs) cannot run: {why}\n  -> add the JSF Labs key in Studio > Settings > API keys "
+                 "and the channel's voice id in Studio > Settings > Channel voices, then run again.")
+    if order and order[0] == "ai33":
+        _ai33_preflight(cfg, need)
+
+
 def _ai33_preflight(cfg, need):
     """2026-12-11 (Findley): ai33 answered 401 "Unauthorized or not enough credits" only after 10 min of render. The free
     credits call now runs before the render: a wrong key / empty account stops at once with what to do."""
@@ -1078,8 +1114,8 @@ def stage_render(R):
     if need > R.cfg["tts_confirm_chars"] and not R.a.confirm_tts:
         sys.exit(f"STOP: {need} characters of TTS is over the {R.cfg['tts_confirm_chars']} limit. "
                  f"Confirm with Sardar in chat, then rerun with --confirm-tts.")
-    if need > 0 and (R.cfg.get("tts_order") or ["ai33"])[0] == "ai33":
-        _ai33_preflight(R.cfg, need)
+    if need > 0:
+        _voice_preflight(R.cfg, need)
     stamp = f"{R.upload[:4]}-{R.upload[4:6]}-{R.upload[6:8]}" if len(R.upload) == 8 else R.upload
     # one folder per stream AND style / mode (2026-11-25: six documentary styles of one stream wrote into the same folder,
     # each video.mp4 replaced the last one and every job showed the same video)
