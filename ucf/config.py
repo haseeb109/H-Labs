@@ -108,7 +108,11 @@ DEFAULTS = {
     "prompt_examples": "auto",             # gold Pass A/B examples in the prompt: auto = every brain except anthropic
     "reuse_guard": True,                   # warn when a case was already rendered on another style
     # --- voice ---
-    "tts_order": ["ai33", "voicestudio", "say"],
+    "tts_order": ["jsflabs", "ai33", "voicestudio", "say"],   # 2026-12-15: JSF Labs first; ai33 only when its key is set
+    "jsflabs_voice": "",              # JSF Labs voice id (jsf_default_... / jsf_...); per channel: "jsflabs_voices" below
+    "jsflabs_voices": {},             # {style id: voice id} - Studio > Settings > Channel voices (config.local.json, this PC)
+    "jsflabs_speed": 1.0,
+    "jsflabs_model": "",
     "piper_voice": "en_US-ryan-high",          # local AI voice (ucf/tts.py _piper) when ai33 cannot be used
     "voice_local_fallback": True,              # ai33 refuses the key / no credits -> render with the local voice
     "ai33_voice": "elevenlabs_nPczCjzI2devNBz1zQrb",      # Brian (deep). Andres documentary: elevenlabs_z9ihBMCAnrOeGUbPDiwi
@@ -190,6 +194,9 @@ def load(path=None, style=None):
                 cfg["_mode_source"] = "config"
     if "_mode_source" not in cfg:
         cfg["_mode_source"] = "default"
+    _v = (cfg.get("jsflabs_voices") or {}).get(str(sid)) if isinstance(cfg.get("jsflabs_voices"), dict) else None
+    if _v:                                     # the channel's own JSF Labs voice (Studio > Settings > Channel voices)
+        cfg["jsflabs_voice"] = str(_v).strip()
     # a typo in a key used to take the default silently (2026-11: "min_hieght" did nothing); a wrong type stops the run here,
     # before anything is downloaded, instead of as a TypeError deep inside ffmpeg / the brain call
     for n in notes:

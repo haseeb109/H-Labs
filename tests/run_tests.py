@@ -3060,6 +3060,95 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t88_jsflabs_voice():
+    """Owner 2026-12-15: "ai33 khatam ya optional, jsflabs sub channels ke voiceovers ke liye, channel ke sath voice id".
+    JSF Labs is a TTS provider (reply -> audio_url download, 429 retry), every channel has its own voice id (config.local.json
+    jsflabs_voices, Studio > Settings > Channel voices), the check before the render falls back to ai33 / the local voice."""
+    import subprocess as _sp, tempfile, os as _os, run_stream as RS
+    from unittest import mock
+    from ucf import jsflabs as J, tts as T, config as C
+    assert C.DEFAULTS["tts_order"][0] == "jsflabs" and "jsflabs" in T.PROVIDERS
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        src = td / "a.wav"
+        _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=300:d=1", str(src)], check=True)
+        seen = []
+
+        def fake_call(method, path, body=None, key=None, timeout=300):
+            seen.append((method, path, body))
+            if path == "/text-to-speech" and len(seen) == 1:
+                return 429, {"success": False, "error": {"code": "RATE_LIMITED", "retryAfterSeconds": 0}}, {}
+            if path == "/text-to-speech":
+                return 200, {"success": True, "data": {"audio_url": src.as_uri(), "format": "wav", "characters": 9}}, {}
+            if path.startswith("/voices"):
+                return 401, {"success": False, "error": {"code": "INVALID_API_KEY", "message": "no"}}, {}
+        old = _os.environ.get("JSFLABS_API_KEY")
+        _os.environ["JSFLABS_API_KEY"] = "jsf_test_key_not_real"
+        try:
+            with mock.patch.object(J, "_call", fake_call):
+                cfg = {"tts_order": ["jsflabs"], "jsflabs_voice": "jsf_default_henry"}
+                wav = T._synth_once("Test line.", td / "c1", cfg)
+                assert wav.exists() and 0.9 < T.dur(wav) < 1.1 and len(seen) == 2, seen
+                assert seen[1][2] == {"text": "Test line.", "voice_id": "jsf_default_henry", "speed": 1.0}, seen
+                # another channel's voice is another cache file (never the first channel's audio)
+                wav2 = T._synth_once("Test line.", td / "c1", dict(cfg, jsflabs_voice="jsf_default_aaliya"))
+                assert wav2 != wav and len(seen) == 3
+                ok, msg = J.check_key()
+                assert not ok and "INVALID_API_KEY" in msg, msg
+                try:
+                    T._synth_once("x", td / "c2", dict(cfg, jsflabs_voice="henry"))
+                    raise AssertionError("a voice id without jsf_ was used")
+                except RuntimeError as e:
+                    assert "jsf_" in str(e)
+        finally:
+            if old is None:
+                _os.environ.pop("JSFLABS_API_KEY", None)
+            else:
+                _os.environ["JSFLABS_API_KEY"] = old
+        # per channel voice: config.local.json "jsflabs_voices" {style: id} -> cfg["jsflabs_voice"] of that style
+        cj = td / "config.json"
+        cj.write_text(json.dumps({"style": "court_beacon", "jsflabs_voices": {"court_beacon": "jsf_default_cb",
+                                                                               "overruled": "jsf_default_ov"}}), encoding="utf-8")
+        assert C.load(cj)["jsflabs_voice"] == "jsf_default_cb"
+        assert C.load(cj, style="overruled")["jsflabs_voice"] == "jsf_default_ov"
+        assert C.load(cj, style="justice_served")["jsflabs_voice"] == ""
+    # check before the render: no voice id -> ai33 when its key is set, else the local voice; key works -> JSF Labs only
+    base = ["jsflabs", "ai33", "voicestudio", "say"]
+    with mock.patch.object(C, "api_key", lambda var, f: "k" if var == "AI33_API_KEY" else None), \
+            mock.patch.object(RS, "_ai33_preflight") as a33:
+        cfg = {"tts_order": list(base), "jsflabs_voice": "", "style": "court_beacon"}
+        RS._voice_preflight(cfg, 500)
+        assert cfg["tts_order"][0] == "ai33" and "jsflabs" not in cfg["tts_order"] and a33.called
+    with mock.patch.object(C, "api_key", lambda var, f: None), mock.patch.object(T, "piper_ok", return_value=True):
+        cfg = {"tts_order": list(base), "jsflabs_voice": "jsf_default_henry", "style": "x"}
+        with mock.patch.object(J, "check_key", return_value=(False, "JSF Labs INVALID_API_KEY")):
+            RS._voice_preflight(cfg, 500)
+        assert cfg["tts_order"][:2] == ["piper", "sapi"] and "jsflabs" not in cfg["tts_order"], cfg
+        cfg = {"tts_order": list(base), "jsflabs_voice": "jsf_default_henry", "style": "x"}
+        with mock.patch.object(J, "check_key", return_value=(True, "key ok")):
+            RS._voice_preflight(cfg, 500)
+        assert cfg["tts_order"][0] == "jsflabs" and "ai33" not in cfg["tts_order"], cfg
+    # Studio: the key list asks for JSF Labs, ai33 is optional; a channel voice is saved on this PC only
+    sys.path.insert(0, str(ROOT / "tools" / "studio"))
+    import server as SV
+    need = {k["id"]: k["need"] for k in SV.KEY_SPECS}
+    assert need["jsflabs"] is True and need["ai33"] is False, need
+    with tempfile.TemporaryDirectory() as td:
+        lp = Path(td) / "config.local.json"
+        with mock.patch.object(SV, "_local_cfg_path", return_value=lp):
+            v = {c["id"]: c for c in SV.set_channel_voice("court_beacon", "jsf_default_henry")}
+            assert v["court_beacon"]["voice_id"] == "jsf_default_henry" and v["court_beacon"]["source"] == "this PC"
+            assert json.loads(lp.read_text())["jsflabs_voices"] == {"court_beacon": "jsf_default_henry"}
+            for bad in (("court_beacon", "henry"), ("no_such_channel", "jsf_default_x")):
+                try:
+                    SV.set_channel_voice(*bad)
+                    raise AssertionError(f"accepted {bad}")
+                except ValueError:
+                    pass
+            SV.set_channel_voice("court_beacon", "")
+            assert json.loads(lp.read_text())["jsflabs_voices"] == {}
+
+
 def t86_v11_competitor_editing():
     """Owner 2026-12-15: v11 zoomed too much - edit like the best new court channels: judge | defendant split screen for the
     whole hearing, push-in only on the outcome line (1.06x), no 20-s push-in breaker; QC does not fail the long steady shot.
@@ -4010,6 +4099,7 @@ def main():
     check(84, "case types + shipped Judge Boyd transcripts", t84_case_types_and_shipped_transcripts)
     check(85, "channel lanes + case autopilot + Excel record", t85_channel_lanes_autopilot_record)
     check(86, "v11 competitor editing + title/thumbnail rules", t86_v11_competitor_editing)
+    check(88, "JSF Labs voice for every channel + channel voice ids", t88_jsflabs_voice)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

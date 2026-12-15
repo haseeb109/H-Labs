@@ -42,10 +42,11 @@ os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 WIN = os.name == "nt"
 KEYS = Path.home() / ".config" / "umf"
-KEY_FILES = {"hive.env": "HIVE_API_KEY", "ai33.env": "AI33_API_KEY"}      # the only two keys this setup needs (brain + AI voice)
+KEY_FILES = {"hive.env": "HIVE_API_KEY", "jsflabs.env": "JSFLABS_API_KEY"}   # the keys this setup needs (brain + AI voice)
+OPTIONAL_KEY_FILES = {"ai33.env": "AI33_API_KEY"}    # 2026-12-15: ai33 is only a backup voice now (JSF Labs is the voice)
 BRAINS = {"1": ("hive", "Hive - DeepSeek V4.1 Flash   - the brain of H Labs (~$0.01/video, needs hive.env)"),
           "2": ("manual", "manual                       - pipeline writes the prompt, you paste it into any chat, run again with the plan")}
-# Anthropic / DeepSeek / OpenAI stay in the code (ucf/brain.py) but are not offered: the team PCs only have the Hive + ai33 keys.
+# Anthropic / DeepSeek / OpenAI stay in the code (ucf/brain.py) but are not offered: the team PCs only have the Hive + voice keys.
 
 
 def _read(name, default):
@@ -280,14 +281,16 @@ def open_path(p):
 
 def edit_keys():
     KEYS.mkdir(parents=True, exist_ok=True)
-    for fn, var in KEY_FILES.items():
+    for fn, var in {**KEY_FILES, **OPTIONAL_KEY_FILES}.items():
         f = KEYS / fn
         if not f.exists():
             f.write_text(f"{var}=\n", encoding="utf-8")
-    print("Key files are in:", KEYS, "\n  hive.env -> HIVE_API_KEY=...   (the brain)\n  ai33.env -> AI33_API_KEY=...   (the AI voice)\n"
+    print("Key files are in:", KEYS, "\n  hive.env    -> HIVE_API_KEY=...      (the brain)\n"
+          "  jsflabs.env -> JSFLABS_API_KEY=jsf_... (the AI voice - JSF Labs)\n"
+          "  ai33.env    -> AI33_API_KEY=...      (optional backup voice)\n"
           "Paste each key after the '=' and save. Keys never go into the repo or into chat.")
     if os.name == "nt":
-        for fn in KEY_FILES:
+        for fn in {**KEY_FILES, **OPTIONAL_KEY_FILES}:
             subprocess.Popen(["notepad", str(KEYS / fn)])
     else:
         open_path(KEYS)
@@ -536,6 +539,8 @@ def doctor(pause=True):
     (ok if shutil.which("node") else warn)("node " + ("found" if shutil.which("node") else "missing (only needed for yt-dlp challenge solving / hyperframes)"))
     for fn, var in KEY_FILES.items():
         (ok if _key_set(fn, var) else bad)(f"{fn}: " + ("key set" if _key_set(fn, var) else f"{var} is EMPTY - required ({KEYS}; menu option 4)"))
+    for fn, var in OPTIONAL_KEY_FILES.items():
+        (ok if _key_set(fn, var) else warn)(f"{fn}: " + ("key set (backup voice)" if _key_set(fn, var) else "not set - optional backup voice"))
     if pause:
         ask("\nPress Enter...")
     return len(fails)

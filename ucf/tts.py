@@ -45,6 +45,14 @@ def _ai33(text, out_wav, cfg, tmp):
     _to_wav(mp3, out_wav)
 
 
+def _jsflabs(text, out_wav, cfg, tmp):
+    """JSF Labs (2026-12-15: the main voice for every channel; ai33 is an optional backup). Voice id per channel."""
+    from . import jsflabs
+    raw, _ = jsflabs.synth(text, cfg.get("jsflabs_voice"), tmp / "vo", speed=float(cfg.get("jsflabs_speed") or 1.0),
+                           model=cfg.get("jsflabs_model") or None)
+    _to_wav(raw, out_wav)
+
+
 def _voicestudio(text, out_wav, cfg, tmp):
     body = json.dumps({"model": "tts-1", "input": text, "voice": cfg["voicestudio_voice"],
                        "response_format": "mp3"}).encode()
@@ -140,11 +148,11 @@ def _sapi(text, out_wav, cfg, tmp):
 
 
 LOCAL_ORDER = ["piper", "sapi"]
-PROVIDERS = {"ai33": _ai33, "voicestudio": _voicestudio, "say": _say, "dummy": _dummy, "piper": _piper, "sapi": _sapi}
+PROVIDERS = {"jsflabs": _jsflabs, "ai33": _ai33, "voicestudio": _voicestudio, "say": _say, "dummy": _dummy, "piper": _piper, "sapi": _sapi}
 
 
 def synth(text, cache_dir, cfg):
-    """One voice line -> wav. A network blip (ai33 not reachable) gets one more round after a short wait before giving up."""
+    """One voice line -> wav. A network blip (voice provider not reachable) gets one more round after a short wait before giving up."""
     import time
     try:
         return _synth_once(text, cache_dir, cfg)
@@ -170,12 +178,13 @@ def _lock(key):
 def _synth_once(text, cache_dir, cfg):
     cache_dir = Path(cache_dir)
     cache_dir.mkdir(parents=True, exist_ok=True)
-    order = cfg.get("tts_order", ["ai33", "voicestudio", "say"])
+    order = cfg.get("tts_order", ["jsflabs", "ai33", "voicestudio", "say"])
     errs = []
     # One cache file per provider: a backup voice (e.g. macOS `say` while ai33 was down) is never reused
     # once the preferred provider works again. The ai33 key is unchanged, so existing ai33 caches still hit.
     for name in order:
-        key = hashlib.sha1((name + cfg.get("ai33_voice", "") + text).encode()).hexdigest()[:16]
+        voice = cfg.get("jsflabs_voice", "") if name == "jsflabs" else cfg.get("ai33_voice", "")   # ai33 caches keep their key
+        key = hashlib.sha1((name + voice + text).encode()).hexdigest()[:16]
         wav = cache_dir / f"{key}.wav"
         if wav.exists() and wav.stat().st_size > 1000:
             return wav
