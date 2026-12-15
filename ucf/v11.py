@@ -1185,7 +1185,9 @@ def qc_gates(v, vc, segs, res, qc, cfg, judge, thumb=None):
                      f"1 per 5 min: {'yes' if ov.get('callout_ok', True) else 'NO'}")
     da = st.get("max_silence", 0.0)
     ss = st.get("max_static", 0.0)
-    g["Dead air"] = (da <= 2.05 and ss <= 20.5, f"longest silence {da:.1f} s, longest static shot {ss:.1f} s")
+    sb = ((conf(cfg).get("visual") or {}).get("slow_zoom") or {}).get("static_breaker", True)
+    g["Dead air"] = (da <= 2.05 and (ss <= 20.5 or not sb),
+                     f"longest silence {da:.1f} s, longest static shot {ss:.1f} s" + ("" if sb else " (static breaker off)"))
     oh = st.get("outcome_hold") or []
     g["Outcome"] = (bool(oh) and all(x is not None and x >= 2.4 for x in oh),
                     "hold " + ", ".join("no outcome line" if x is None else f"{x:.1f} s" for x in oh))

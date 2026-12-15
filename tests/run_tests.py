@@ -3047,6 +3047,35 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t86_v11_competitor_editing():
+    """Owner 2026-12-15: v11 zoomed too much - edit like the best new court channels: judge | defendant split screen for the
+    whole hearing, push-in only on the outcome line (1.06x), no 20-s push-in breaker; QC does not fail the long steady shot.
+    Title rules carry the competitor formulas and the defendant-quote thumbnail rule; cold open 15-20 s."""
+    import importlib.util, json as _j
+    from ucf import validate_v10 as V10
+    spec = importlib.util.spec_from_file_location("rv11", ROOT / "styles" / "trial_tales_v11" / "engine" / "render_v11.py")
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    st = _j.loads((ROOT / "styles" / "trial_tales_v11" / "style.json").read_text(encoding="utf-8"))
+    vis = st["config"]["v11"]["visual"]
+    assert vis["split_screen"]["mode"] == "always" and vis["slow_zoom"]["triggers"] == ["outcome"], vis
+    assert vis["slow_zoom"]["static_breaker"] is False and vis["slow_zoom"]["to"] <= 1.08, vis
+    r = m.V11Renderer.__new__(m.V11Renderer)
+    r.v = st["config"]["v11"]
+    r._tile_roles = lambda *a, **k: (0, 1)
+    r.speaker_lines = lambda *a, **k: []
+    tpl = next(k for k, v in m.L.TEMPLATES.items() if len(v) >= 2)
+    assert r._split_windows("x.mp4", 0.0, 0.0, 300.0, tpl, [(0.0, 300.0)]) == [(0.0, 300.0, "split", 0, 1)]
+    r.v = {"visual": {"split_screen": {"enabled": True}}}
+    assert r._split_windows("x.mp4", 0.0, 0.0, 300.0, tpl, [(0.0, 300.0)])[0][2] == "full", "old look kept as the default"
+    for s in ("court_beacon", "justice_served", "overruled", "trial_tales_v11", "audit_style"):
+        tr = (ROOT / "styles" / s / "prompts" / "title_rules.md").read_text(encoding="utf-8")
+        assert "COMPETITOR FORMULAS" in tr and "DEFENDANT'S OWN" in tr and "15-20 seconds" in tr, s
+    for s in ("court_beacon", "justice_served"):
+        b = V10.parse_banks((ROOT / "styles" / s / "prompts" / "title_rules.md").read_text(encoding="utf-8"))
+        assert "nuclear" in b["power"] and "massive" in b["emphasis"] and "probation" in b["hook"], (s, b)
+    return "split always, outcome-only 1.06x push-in, competitor title + thumbnail rules in 5 styles"
+
+
 def t85_channel_lanes_autopilot_record():
     """2026-12-14: every channel has its own case categories (style.json "cases"); the router gives each channel the best
     free cases of ITS lane, never one case to two channels; the autopilot claims + queues them; the Excel record opens."""
@@ -3967,6 +3996,7 @@ def main():
     check(82, "courtroom camera is not a 4-tile Zoom grid", t82_courtroom_camera_not_a_grid)
     check(84, "case types + shipped Judge Boyd transcripts", t84_case_types_and_shipped_transcripts)
     check(85, "channel lanes + case autopilot + Excel record", t85_channel_lanes_autopilot_record)
+    check(86, "v11 competitor editing + title/thumbnail rules", t86_v11_competitor_editing)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

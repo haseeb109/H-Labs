@@ -42,9 +42,9 @@ PAYOFF FORMULAS (one per title, ONE bank verb in CAPS)
 
 POWER-VERB BANK (the CAPS word for karma; also allowed in other styles)
   SLAMS · TEARS · HUMILIATES · DESTROYS · RAGES · RIPS · REFUSES · ENDED · SLAPS ·
-  SHUTS DOWN · BRUTAL · SHOCKED · REJECTS
+  SHUTS DOWN · BRUTAL · SHOCKED · REJECTS · NUCLEAR
 EMPHASIS LIST (other styles may use one of these as the CAPS word instead)
-  EVERYTHING · INSTANTLY · NEVER · SILENT · LAST · ONE · ZERO · AGAIN
+  EVERYTHING · INSTANTLY · NEVER · SILENT · LAST · ONE · ZERO · AGAIN · MASSIVE
 HOOK WORDS (first 40 characters)
   stole · beat · lied · begs · smiling · arrogant · broke · probation · times · years ·
   mom · toddler · victim · walk free · outsmart · fool · disrespects · crash · drunk
@@ -72,7 +72,26 @@ setup for this lane: [Count] + [Defendant type] + audacity ("Thinks She'll Walk 
 Probation"). Then the judge's CAPS verdict. Mention the danger to others (kids in the car, a crash)
 only when it is said in court.
 
-COLD OPEN (what the top Judge Boyd channels all do, studied 2026-12-14): the first 8-20 seconds are the
-judge's single sharpest line of THIS case (the sentence, the "you lied to me", the warning), then the
-channel sting, then the case from the moment it is called. The title's promise must be paid inside that
-cold open or the first minute.
+COLD OPEN (top Judge Boyd channels studied 2026-12-14; new channels' best videos re-checked 2026-12-15):
+15-20 seconds, built from 2-3 real lines of THIS case in this order - (1) the defendant's most arrogant or
+defiant line ("I'm busy, it's inconvenient for me", "I'll be out tomorrow"), (2) the judge's crushing reply,
+(3) the punishment line (the years, "I'm rejecting the plea agreement", "raise your bond"). If the defendant
+says nothing usable, use the judge's single sharpest line. Then the channel sting, then the case from the
+moment it is called. The title's promise must be paid inside that cold open or the first minute.
+
+COMPETITOR FORMULAS FOR THIS LANE (best videos of new court channels, 2026-12-15; obey every hard rule above)
+  Reality check:   [Count / defendant] [what they expected or said] — {JUDGE_NAME} Gives Her a MASSIVE Reality Check
+                   e.g. 22-Year-Old Calls Court "Inconvenient" — {JUDGE_NAME} Gives Her a MASSIVE Reality Check  (2.0M)
+                   e.g. Skipped 13 Breath Tests and Still Wanted Bond — {JUDGE_NAME} REFUSES                       (229K)
+  Number payoff:   end on the real number when the judge says it ("... Gets 5 Days in Jail", "... 3 Years").
+  The attitude word ("cocky", "entitled") is never the first word - start with the age, count or act.
+
+THUMBNAIL TEXT (new channels' best videos, 2026-12-15): the strongest thumbnails put the DEFENDANT'S OWN
+defiant words on screen in quotes, e.g. "I'm Not Doing Time." / "I'll Be Out Tomorrow." / "We Not Leaving."
+Use this whenever the transcript has such a line: copy it word for word from the transcript (never invent or
+improve it), keep the word limit, choose the thumbnail window on the defendant's face while or right after
+saying it, gold_word = the key word ("NOT", "TOMORROW"). The title then carries the payoff, so the quote ADDS
+information. No usable line -> the number (years, tests, felonies) as before.
+
+PINNED COMMENT (drives comments, used by the best new channels): end it with one honest debate question about
+THIS case, e.g. "Was the judge right, or did she go too far? Tell us below." Never ask for likes in the question.

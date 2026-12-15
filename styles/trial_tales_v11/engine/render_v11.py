@@ -5,8 +5,10 @@ Every video, same order (the first 33 s are fixed so retention can be compared):
   2. HOOK         0:03-0:15  10-15 s, ends before the outcome, ONE callout on the main line, music bed under it
   3. SETUP        0:15-0:33  AI voice (<= 18 s) + case card (CHARGE · MAX SENTENCE · HEARING TYPE) over the blurred case start
   4. CASE         cleaned court footage from the case call: key-phrase callouts + context overlays placed off the faces,
-                  split screen when judge and defendant trade lines, slow push-ins, red ring on a new speaker in a wide shot,
-                  a push-in whenever 20 s pass without a cut / zoom / text, watermark top-right
+                  split screen (style.json visual.split_screen.mode "always" = judge | defendant for the whole hearing,
+                  the competitor look of 2026-12-15; otherwise only while they trade lines), slow push-ins on the
+                  visual.slow_zoom.triggers (now only the outcome line, 1.06x), red ring on a new speaker in a wide shot,
+                  optional push-in after 20 s without a cut (slow_zoom.static_breaker), watermark top-right
   5. BRIDGES      in-case AI voice only at a context gap (>= 5 min apart, <= 18 s), court audio ducked to -20 dB
   6. OUTCOME      the full decision line + 2.5 s reaction hold (the case range ends there - ucf/v11.clean_case)
      (several cases: 2 s logo wipe, then slots 3-6 again)
@@ -296,6 +298,8 @@ class V11Renderer(OVRenderer):
         jt, dt = self._tile_roles(path, a, runs, tpl)
         if jt is None or dt is None or jt == dt:
             return [(t0, t1, "full", None, None)]
+        if sp.get("mode") == "always":     # competitor look (2026-12-15): judge | defendant for the whole hearing
+            return [(t0, t1, "split", jt, dt)]
         win = float(sp.get("speech_window_seconds", 10))
         back = float(sp.get("back_after_seconds", 4))
         lines = [(s - a, e - a, w) for s, e, w in self.speaker_lines(a + t0, a + t1) if w in ("JUDGE", "DEFENDANT")]
@@ -822,12 +826,15 @@ class V11Renderer(OVRenderer):
             rep["log"].append({"kind": x.get("kind", "fact"), "start_src": fmt_tc(pa + s, False), "seconds": round(e - s, 2),
                                "text": x["text"], "position": [int(xx), int(yy), int(w), int(h)], "face_overlap": bool(hit)})
         # push-ins: callout lines, the outcome line, outbursts / crying; then the 20-second static-shot breaker
-        trig = [cu["s"] for cu in cues if cu.get("whoosh")]
-        if oe is not None:
+        sz = (self.v.get("visual") or {}).get("slow_zoom") or {}
+        tw = set(sz.get("triggers") or ("callout", "outcome", "moments"))
+        trig = [cu["s"] for cu in cues if cu.get("whoosh")] if "callout" in tw else []
+        if oe is not None and "outcome" in tw:
             ol = next((s["start"] for s in reversed(self.segs()) if s["start"] <= oe - 0.5 and s["start"] >= pa), None)
             if ol is not None and pa <= ol < pb:
                 trig.append(ol - pa)
-        trig += [m - pa for m in moments if m is not None and pa <= m < pb]
+        if "moments" in tw:
+            trig += [m - pa for m in moments if m is not None and pa <= m < pb]
         zooms = []
         for t in sorted(trig):
             if zooms and t < zooms[-1]["e"] + 1.0:
@@ -836,7 +843,7 @@ class V11Renderer(OVRenderer):
             zooms.append({"s": t, "e": min(d, t + ZOOM_IN + ZOOM_HOLD), "fx": fx, "fy": fy})
         cuts = sorted({0.0, d} | {r[0] for r in runs} | {r[1] for r in runs})
         events = sorted(set(cuts + [z["s"] for z in zooms] + [cu["s"] for cu in cues]))
-        added = True
+        added = sz.get("static_breaker", True)       # off = no push-in every 20 s (competitor look: steady split screen)
         while added:
             added = False
             for e0, e1 in zip(events, events[1:]):

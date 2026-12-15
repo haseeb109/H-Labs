@@ -14,7 +14,7 @@
     "vo_clip_max": 18.0,
     "vo_clip_target": 17.0,
     "hook_min": 10.0,
-    "hook_max": 15.0,
+    "hook_max": 20.0,
     "ai33_voice": "elevenlabs_z9ihBMCAnrOeGUbPDiwi",
     "court_line": "{court} · Bexar County, Texas",
     "base_tags": [

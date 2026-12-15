@@ -30,7 +30,7 @@
     "vo_clip_max": 18.0,
     "vo_clip_target": 17.0,
     "hook_min": 10.0,
-    "hook_max": 15.0,
+    "hook_max": 20.0,
     "loudness_lufs": -14,
     "audio_cleanup": true,
     "export_width": 3840,
@@ -63,7 +63,7 @@
       },
       "hook": {
         "min_seconds": 10,
-        "max_seconds": 15,
+        "max_seconds": 20,
         "must_end_before_outcome": true
       },
       "setup_voice": {
@@ -124,6 +124,7 @@
       "visual": {
         "split_screen": {
           "enabled": true,
+          "mode": "always",
           "divider_color": "#C9A227",
           "divider_px": 6,
           "back_after_seconds": 4,
@@ -131,7 +132,9 @@
         },
         "slow_zoom": {
           "from": 1.0,
-          "to": 1.15,
+          "to": 1.06,
+          "triggers": ["outcome"],
+          "static_breaker": false,
           "max": 1.2,
           "seconds": [
             3,
