@@ -8,7 +8,7 @@ The checks always run first; a render stops with the list of problems when one f
 --test60 renders only the first 60 s (the pre-merge test render; runtime and facts checks are skipped).
 --voice-provider espeak is for cloud test renders only (no JSF Labs key there) - never for a real video.
 Voice: JSF Labs, key in ~/.config/umf/jsflabs.env (JSFLABS_API_KEY=jsf_...), voice id in pack.json voice.voice_id.
-  python tools/sovereign_files.py voices --search henry --language en   (free: list JSF Labs voices)
+  python tools/sovereign_files.py voices --language en --gender male   (free: every JSF Labs voice -> jsflabs_voices.csv)
 """
 import argparse
 import sys
@@ -36,18 +36,32 @@ def main(argv=None):
     ap.add_argument("--search", default=None)
     ap.add_argument("--language", default=None)
     ap.add_argument("--gender", default=None)
+    ap.add_argument("--csv", default=None, help="voices: CSV file to write (default jsflabs_voices.csv)")
     a = ap.parse_args(argv)
     if a.cmd == "voices":
         import sf_voice
         q = {k: v for k, v in (("search", a.search), ("language", a.language), ("gender", a.gender)) if v}
+        rows, page = [], 1
         try:
-            j = sf_voice.voices(limit=200, **q)
+            while True:                                   # every page (limit 200) until has_more is false
+                j = sf_voice.voices(limit=200, page=page, **q)
+                rows += j["data"]
+                if not j["pagination"].get("has_more"):
+                    break
+                page += 1
         except RuntimeError as e:
             print(f"STOPPED: {e}")
             return 2
-        for v in j["data"]:
+        for v in rows:
             print(f"{v['voice_id']:34s} {v.get('name', ''):18s} {v.get('gender', ''):7s} {v.get('locale', '')}")
-        print(f"{len(j['data'])} of {j['pagination']['total']} voices")
+        import csv
+        out = Path(a.csv or "jsflabs_voices.csv")
+        with out.open("w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["voice_id", "name", "gender", "language", "language_name", "locale", "type"])
+            for v in rows:
+                w.writerow([v.get(k, "") for k in ("voice_id", "name", "gender", "language", "language_name", "locale", "type")])
+        print(f"{len(rows)} voices -> {out.resolve()}  (pick one, put it in pack.json voice.voice_id)")
         return 0
     if not a.job:
         ap.error("job folder needed")
