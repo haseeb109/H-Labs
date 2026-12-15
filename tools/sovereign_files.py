@@ -1,0 +1,65 @@
+"""Sovereign Files v11 - run the style pack on a job folder.
+
+  python tools/sovereign_files.py new  <job folder>                      make the empty job folder
+  python tools/sovereign_files.py check <job folder> --variant full_story   pre-render checks only
+  python tools/sovereign_files.py render <job folder> --variant hearing_cut [--thumb 01:02:03] [--confirm-tts]
+
+The checks always run first; a render stops with the list of problems when one fails (doc section 6).
+--test60 renders only the first 60 s (the pre-merge test render; runtime and facts checks are skipped).
+--voice-provider espeak is for cloud test renders only (no ai33 key there) - never for a real video.
+"""
+import argparse
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+PACK = ROOT / "styles" / "sovereign_files_v11"
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(PACK / "engine"))
+
+import sf_render as R  # noqa: E402
+import sf_script as S  # noqa: E402
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="Sovereign Files v11 style pack")
+    ap.add_argument("cmd", choices=["new", "check", "render"])
+    ap.add_argument("job")
+    ap.add_argument("--variant", choices=["full_story", "hearing_cut"], default="full_story")
+    ap.add_argument("--test60", action="store_true", help="render only the first 60 s (pre-merge test)")
+    ap.add_argument("--voice-provider", default=None, help="default: ai33 with the Sovereign Files voice")
+    ap.add_argument("--confirm-tts", action="store_true", help="Sardar confirmed a voice run over 5,000 characters")
+    ap.add_argument("--thumb", default=None, help="hh:mm:ss source frame to save as the thumbnail PNG")
+    ap.add_argument("--preset", default="medium", help="x264 preset (veryfast for quick tests)")
+    a = ap.parse_args(argv)
+    job = Path(a.job)
+    if a.cmd == "new":
+        for d in ("source", "voice", "broll"):
+            (job / d).mkdir(parents=True, exist_ok=True)
+        for f in ("script.txt", "facts.txt"):
+            (job / f).touch()
+        print(f"job folder ready: {job}  (put the hearing video + transcript in source/, the script in script.txt)")
+        return 0
+    j = R.Job(job, PACK, a.variant, preset=a.preset, test60=a.test60, voice_provider=a.voice_provider,
+              confirmed_tts=a.confirm_tts, thumb=a.thumb)
+    others = S.other_packs(ROOT, PACK.name)
+    others.update(S.shared_files(PACK, others))
+    if a.cmd == "render":
+        stop = j.make_voice()
+        if stop:
+            print("STOPPED:\n  - " + "\n  - ".join(stop))
+            return 2
+    probs = j.checks(others)
+    if probs:
+        print(f"CHECKS FAILED ({len(probs)}):\n  - " + "\n  - ".join(probs))
+        return 1
+    print("checks: all passed")
+    if a.cmd == "check":
+        return 0
+    final, chap = j.render()
+    print(f"video: {final}\nchapters:\n{chap}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

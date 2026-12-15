@@ -1,0 +1,62 @@
+{
+  "id": "sovereign_files_v11",
+  "name": "Sovereign Files v11",
+  "channel_url": "https://www.youtube.com/channel/UCkte7-riWtkh9O0F2jRoztw",
+  "note": "Script-driven pack: a job folder (source hearing + tagged script + voice) goes in, a finished video comes out. Not a stream style (no style.json on purpose), so it never shows up in the stream style list. Run it with tools/sovereign_files.py.",
+  "canvas": {"width": 1920, "height": 1080, "fps": 30},
+  "palette": {"navy": "#0F1B2D", "gold": "#D1A93A", "white": "#FFFFFF", "red": "#C8102E"},
+  "fonts": {
+    "label": "assets/fonts/BarlowCondensed-Bold.ttf",
+    "label_name": "Barlow Condensed",
+    "caption": "assets/fonts/Lato-Bold.ttf",
+    "caption_name": "Lato"
+  },
+  "logo_text": "SOVEREIGN FILES",
+  "music_folder": "music",
+  "voice": {
+    "provider": "ai33",
+    "ai33_voice": "",
+    "max_seconds": 18.0,
+    "target_seconds": [15.0, 18.0],
+    "max_words": 45,
+    "confirm_chars": 5000
+  },
+  "timing": {
+    "logo_sting_s": 3.0,
+    "chapter_card_s": 2.5,
+    "lower_third_s": 4.0,
+    "lower_third_slide_s": 0.35,
+    "speaker_tag_s": 3.0,
+    "key_zoom": 1.15,
+    "key_zoom_s": 1.0,
+    "sentence_freeze_s": 1.0,
+    "still_every_s": [6.0, 8.0],
+    "still_push": [1.0, 1.08],
+    "crossfade_frames": 8
+  },
+  "audio": {
+    "lufs": -14,
+    "court_lufs": -16,
+    "voice_lufs": -16,
+    "music_under_voice_db": -23,
+    "whoosh_db": -16,
+    "hit_db": -10
+  },
+  "captions": {"lines_max": 2, "chars_per_line": 42, "size": 54, "outline": 4, "margin_v": 70},
+  "variants": {
+    "full_story": {"cold_open_s": [20, 30], "runtime_min": [35, 45], "end_screen_s": 15, "chapter_cards": true,
+                   "music": "narration", "narration_words": [2000, 3000]},
+    "hearing_cut": {"cold_open_s": [10, 20], "runtime_min": [8, 12], "end_screen_s": 10, "chapter_cards": false,
+                    "music": "setup", "narration_words": [300, 600]}
+  },
+  "speakers": ["JUDGE BOYD", "DEFENDANT", "PROSECUTOR", "DEFENSE", "FAMILY", "VICTIM"],
+  "prompts": {
+    "H1": "prompts/H1_case_finder.md",
+    "H2": "prompts/H2_research_clip_list.md",
+    "H3": "prompts/H3_full_story_script.md",
+    "H4": "prompts/H4_hearing_cut_script.md",
+    "H7": "prompts/H7_titles.md",
+    "H8": "prompts/H8_thumbnail_brief.md",
+    "H9": "prompts/H9_description_tags.md"
+  }
+}
