@@ -202,6 +202,19 @@ def t8_brain_plumbing():
     finally:
         brain._stream_any = real_stream          # later tests (12) use the real mock provider
     assert calls["n"] == 2 and not errs2, f"repair loop failed after {calls['n']} rounds: {errs2[:3]}"
+    # report 13 (2026-12-15): "cases": [1, 2] (ids, not objects) is sent back, not a crash
+    calls["n"] = 0
+
+    def ids_stream(msgs, cfg2, on_text=None):
+        calls["n"] += 1
+        return '{"cases": [1, 2], "videos": [], "gaps": []}' if calls["n"] == 1 else PLAN_FILE.read_text(encoding="utf-8")
+
+    brain._stream_any = ids_stream
+    try:
+        plan3, errs3, _ = brain.make_plan(prompt, STREAM_LEN, _load_segs(), cfg)
+    finally:
+        brain._stream_any = real_stream
+    assert calls["n"] == 2 and not errs3, f"ids-only cases not repaired: {errs3[:3]}"
     # provider registry sanity
     assert set(brain.PROVIDERS) == {"anthropic", "deepseek", "openai", "hive"}
     return "mock plan ok + 1 repair round + 4 providers registered"

@@ -470,6 +470,15 @@ def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
             msgs = [msgs[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
             plan = None
             continue
+        bad = [k for k in ("cases", "videos") if any(not isinstance(x, dict) for x in plan[k])]
+        if bad:
+            # 2026-12-15 (report 13): deepseek flash gave "cases": [1, 2, ...] (ids, not objects) - validator crashed
+            # ('int' object has no attribute 'get'); send it back like any other bad shape
+            errs = [f'every item of {" / ".join(bad)} must be a full JSON object (id, name, in, out, ...), not a number or text '
+                    '- reply with the COMPLETE plan JSON']
+            msgs = [msgs[0], {"role": "assistant", "content": txt}, {"role": "user", "content": errs[0]}]
+            plan = None
+            continue
         for n in VAL.autofix(plan, segs, cfg):
             ui(f"  fixed by the script: {n}")
         errs, warns = VAL.validate(plan, stream_len, segs, cfg)
