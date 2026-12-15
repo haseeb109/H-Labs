@@ -4,7 +4,7 @@ Job folder (doc section 6):
   source/      the hearing video (+ optional transcript .json/.vtt/.srt; otherwise the shipped Judge Boyd transcript
                is used when the file name carries the YouTube id in [brackets])
   script.txt   the H3 / H4 script with the tags of sf_script.py
-  voice/       V01.mp3, V02.mp3 ... one per V block (made here with the Sovereign Files ai33 voice when missing)
+  voice/       V01.mp3, V02.mp3 ... one per V block (made here with the Sovereign Files JSF Labs voice when missing)
   broll/       news or public clips, file name = the [BROLL: source] name
   facts.txt    the H2 fact sheet (for the checks)
 
@@ -144,9 +144,9 @@ class Job:
             return []
         chars = sum(len(x["text"]) for x in todo)
         prov = self.voice_provider or self.pack["voice"]["provider"]
-        if prov == "ai33":
-            if not (self.pack["voice"].get("ai33_voice") or "").strip():
-                return ["pack.json voice.ai33_voice is empty - set the Sovereign Files ai33 voice id first"]
+        if prov != "espeak":
+            if not (self.pack["voice"].get("voice_id") or "").strip():
+                return ["pack.json voice.voice_id is empty - set the Sovereign Files JSF Labs voice id (jsf_...) first"]
             if chars > self.pack["voice"]["confirm_chars"] and not self.confirmed_tts:
                 return [f"{chars} characters of voice to make (over {self.pack['voice']['confirm_chars']}) - confirm with "
                         f"Sardar, then run again with --confirm-tts"]
@@ -154,19 +154,17 @@ class Job:
         self.ui(f"voice: {len(todo)} block(s), {chars} characters, provider {prov}")
         for x in todo:
             out = self.job / "voice" / f"V{x['n']:02d}.wav"
-            if prov == "espeak":                        # cloud test renders only (no ai33 key there)
+            if prov == "espeak":                        # cloud test renders only (no JSF Labs key there)
                 run(["espeak-ng", "-v", "en-us", "-s", "165", "-w", self.work / "es.wav", x["text"]])
                 run(["ffmpeg", "-y", "-i", self.work / "es.wav", "-ar", "48000", "-ac", "2", out])
+            elif prov == "jsflabs":
+                import sf_voice
+                vc = self.pack["voice"]
+                raw, _ = sf_voice.synth(x["text"], vc["voice_id"], self.work / f"jsf_V{x['n']:02d}",
+                                        speed=float(vc.get("speed") or 1.0), model=vc.get("model"), ui=self.ui)
+                run(["ffmpeg", "-y", "-i", raw, "-ar", "48000", "-ac", "2", out])
             else:
-                import sys
-                root = self.pdir.parent.parent
-                if str(root) not in sys.path:
-                    sys.path.insert(0, str(root))
-                from ucf import config, tts
-                cfg = config.load()
-                cfg = dict(cfg, tts_provider=prov, tts_fallback=[], ai33_voice=self.pack["voice"]["ai33_voice"])
-                wav = tts.synth(x["text"], self.work / "tts_cache", cfg)
-                run(["ffmpeg", "-y", "-i", wav, "-ar", "48000", "-ac", "2", out])
+                raise RuntimeError(f"unknown Sovereign Files voice provider {prov!r} (jsflabs, or espeak for cloud tests)")
         return []
 
     def checks(self, others=None):

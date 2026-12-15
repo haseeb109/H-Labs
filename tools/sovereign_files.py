@@ -6,7 +6,9 @@
 
 The checks always run first; a render stops with the list of problems when one fails (doc section 6).
 --test60 renders only the first 60 s (the pre-merge test render; runtime and facts checks are skipped).
---voice-provider espeak is for cloud test renders only (no ai33 key there) - never for a real video.
+--voice-provider espeak is for cloud test renders only (no JSF Labs key there) - never for a real video.
+Voice: JSF Labs, key in ~/.config/umf/jsflabs.env (JSFLABS_API_KEY=jsf_...), voice id in pack.json voice.voice_id.
+  python tools/sovereign_files.py voices --search henry --language en   (free: list JSF Labs voices)
 """
 import argparse
 import sys
@@ -23,15 +25,32 @@ import sf_script as S  # noqa: E402
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sovereign Files v11 style pack")
-    ap.add_argument("cmd", choices=["new", "check", "render"])
-    ap.add_argument("job")
+    ap.add_argument("cmd", choices=["new", "check", "render", "voices"])
+    ap.add_argument("job", nargs="?", default="")
     ap.add_argument("--variant", choices=["full_story", "hearing_cut"], default="full_story")
     ap.add_argument("--test60", action="store_true", help="render only the first 60 s (pre-merge test)")
-    ap.add_argument("--voice-provider", default=None, help="default: ai33 with the Sovereign Files voice")
+    ap.add_argument("--voice-provider", default=None, help="default: jsflabs with the Sovereign Files voice")
     ap.add_argument("--confirm-tts", action="store_true", help="Sardar confirmed a voice run over 5,000 characters")
     ap.add_argument("--thumb", default=None, help="hh:mm:ss source frame to save as the thumbnail PNG")
     ap.add_argument("--preset", default="medium", help="x264 preset (veryfast for quick tests)")
+    ap.add_argument("--search", default=None)
+    ap.add_argument("--language", default=None)
+    ap.add_argument("--gender", default=None)
     a = ap.parse_args(argv)
+    if a.cmd == "voices":
+        import sf_voice
+        q = {k: v for k, v in (("search", a.search), ("language", a.language), ("gender", a.gender)) if v}
+        try:
+            j = sf_voice.voices(limit=200, **q)
+        except RuntimeError as e:
+            print(f"STOPPED: {e}")
+            return 2
+        for v in j["data"]:
+            print(f"{v['voice_id']:34s} {v.get('name', ''):18s} {v.get('gender', ''):7s} {v.get('locale', '')}")
+        print(f"{len(j['data'])} of {j['pagination']['total']} voices")
+        return 0
+    if not a.job:
+        ap.error("job folder needed")
     job = Path(a.job)
     if a.cmd == "new":
         for d in ("source", "voice", "broll"):

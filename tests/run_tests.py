@@ -3094,10 +3094,40 @@ def t87_sovereign_files_pack():
     for k in ("navy", "gold", "red"):
         assert pack["palette"][k].upper() not in others["colors"], k
     assert not any(S.shared_files(d, others).values())
-    if not pack["voice"].get("ai33_voice"):
+    assert pack["voice"]["provider"] == "jsflabs"
+    # JSF Labs voice: reply envelope -> audio downloaded from data.audio_url; a 429 waits retryAfterSeconds and retries
+    import tempfile, os as _os
+    spec = importlib.util.spec_from_file_location("sfv", d / "engine" / "sf_voice.py")
+    V = importlib.util.module_from_spec(spec); spec.loader.exec_module(V)
+    with tempfile.TemporaryDirectory() as td:
+        src = Path(td) / "a.wav"; src.write_bytes(b"RIFFfake")
+        seen = []
+
+        def fake_call(method, path, body=None, key=None, timeout=300):
+            seen.append(body)
+            if len(seen) == 1:
+                return 429, {"success": False, "error": {"code": "RATE_LIMITED", "retryAfterSeconds": 0}}, {}
+            return 200, {"success": True, "data": {"audio_url": src.as_uri(), "format": "wav", "characters": 5}}, {}
+        V._call, old = fake_call, _os.environ.get("JSFLABS_API_KEY")
+        _os.environ["JSFLABS_API_KEY"] = "jsf_test_key_not_real"
+        try:
+            out, n = V.synth("Hello", "jsf_default_henry", Path(td) / "V01", ui=lambda *a: None)
+        finally:
+            if old is None:
+                _os.environ.pop("JSFLABS_API_KEY", None)
+            else:
+                _os.environ["JSFLABS_API_KEY"] = old
+        assert out.suffix == ".wav" and out.read_bytes() == b"RIFFfake" and n == 5 and len(seen) == 2, (out, n, seen)
+        assert seen[1] == {"text": "Hello", "voice_id": "jsf_default_henry", "speed": 1.0}, seen
+        try:
+            V.synth("Hello", "henry", Path(td) / "x")
+            raise AssertionError("non-jsf voice id accepted")
+        except RuntimeError:
+            pass
+    if not pack["voice"].get("voice_id"):
         errs = " | ".join(S.check(S.parse(good)[0], variant="full_story", pack=pack, source_len=900, segs=segs, voice=voice,
                                   facts="March 2024 Houston", other_packs={"colors": set(), "hashes": {}, "voices": {}}))
-        assert "ai33" in errs, errs
+        assert "voice_id" in errs, errs
 
 
 def t86_v11_competitor_editing():

@@ -216,11 +216,14 @@ def check(items, *, variant, pack, source_len=None, segs=None, voice=None, facts
         for kind in ("fonts", "files"):
             for name, owner in sorted((other_packs.get("shared_" + kind) or {}).items()):
                 P.append(f"{kind[:-1]} '{name}' is the same file as {owner} - Sovereign Files needs its own")
-        v = (vc.get("ai33_voice") or "").strip()
+        v = (vc.get("voice_id") or "").strip()
         if v and v in (other_packs.get("voices") or {}):
-            P.append(f"ai33 voice {v} is also used by {other_packs['voices'][v]}")
-    if not test and not (vc.get("ai33_voice") or "").strip():
-        P.append("pack.json voice.ai33_voice is empty - set the Sovereign Files ai33 voice id")
+            P.append(f"voice {v} is also used by {other_packs['voices'][v]}")
+    v = (vc.get("voice_id") or "").strip()
+    if not test and not v:
+        P.append("pack.json voice.voice_id is empty - set the Sovereign Files JSF Labs voice id (jsf_...)")
+    elif v and not v.startswith("jsf_"):
+        P.append(f"pack.json voice.voice_id {v!r} is not a JSF Labs voice id (jsf_default_... or jsf_...)")
     return P
 
 
@@ -236,7 +239,7 @@ def runtime_estimate(items, voice):
 
 
 def other_packs(root, me):
-    """Colours, font/asset file hashes and ai33 voices of every other pack, to stop a shared asset."""
+    """Colours, font/asset file hashes and voices (ai33 / JSF Labs ids) of every other pack, to stop a shared asset."""
     import hashlib
     root = Path(root)
     hexrx = re.compile(r"#[0-9A-Fa-f]{6}\b|0x[0-9A-Fa-f]{6}\b")
@@ -248,6 +251,8 @@ def other_packs(root, me):
             except OSError:
                 continue
             colors |= {("#" + c[-6:]).upper() for c in hexrx.findall(txt)}
+            for v in re.findall(r"\bjsf_[A-Za-z0-9_]{3,}", txt):
+                voices.setdefault(v, d.name)
             if f.name == "style.json":
                 try:
                     v = (json.loads(txt).get("config") or {}).get("ai33_voice")
