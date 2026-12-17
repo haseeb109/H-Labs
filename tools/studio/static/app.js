@@ -31,7 +31,7 @@ const shortUrl = (u) => isLink(u) ? u.replace(/^https?:\/\/(www\.)?/, "").slice(
 function route() {
   S.view = (location.hash || "#queue").slice(1) || "queue";
   document.querySelectorAll(".navlink").forEach((a) => a.classList.toggle("on", a.dataset.view === S.view));
-  if (S.view === "library") loadLibrary(); else if (S.view === "cases") loadCases(); else if (S.view === "settings") loadSettings(); else render();
+  if (S.view === "library") loadLibrary(); else if (S.view === "cases") loadCases(); else if (S.view === "settings") loadSettings(); else if (S.view === "jsf") loadJsf(); else render();
 }
 window.addEventListener("hashchange", route);
 
@@ -54,6 +54,7 @@ function render() {
   if (S.view === "download") return renderDownload();
   if (S.view === "cases") return CL.data ? renderCases() : loadCases();
   if (S.view === "settings") return S.settings ? null : loadSettings();
+  if (S.view === "jsf") return S.settings ? null : loadJsf();
   return renderQueue();
 }
 
@@ -170,7 +171,7 @@ function renderQueue() {
       </section>
       <section class="card"><h2>Needs attention</h2>
         ${bad ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>${bad} stream(s) with a failure</b><div class="small muted">Retry from the Finished list - the download is kept.</div></div></div>` : ""}
-        ${!m.checking && m.keys && (!m.keys.hive || !m.keys.jsflabs) ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>API key missing</b><div class="small muted">Open Settings to add it.</div></div></div>` : ""}
+        ${!m.checking && m.keys && (!m.keys.hive || !m.keys.jsflabs) ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>API key missing</b><div class="small muted">${!m.keys.jsflabs ? 'JSF Labs (voice): <a href="#jsf">open JSF Voices</a>. ' : ""}${!m.keys.hive ? "Hive (brain): open Settings." : ""}</div></div></div>` : ""}
         ${free && free < 20 ? `<div class="attn"><span class="dot" style="background:var(--warn)"></span><div><b>Disk almost full</b><div class="small muted">Delete uploaded videos from the output folder.</div></div></div>` : ""}
         ${m.smoke && m.smoke.fails ? `<div class="attn"><span class="dot" style="background:var(--bad)"></span><div><b>Smoke test: ${m.smoke.fails} problem(s) on this PC</b><div class="small muted">${esc(m.smoke.first_fail)} (${esc(m.smoke.date)}) — H Labs.bat → option 6, or option u to undo the last update.</div></div></div>` : ""}
         <div class="attn"><span class="dot" style="background:var(--ok)"></span><div><b>Finished videos</b><div class="small"><a href="#library">Open the library</a></div></div></div>
@@ -530,7 +531,7 @@ function renderSettings() {
   <div class="content"><section class="col-main">
     ${updateCard()}${accessCard()}
     <section class="card"><h2>API keys</h2>${st.keys.map(keyRow).join("")}</section>
-    ${voicesCard(st)}
+    <section class="card"><h2>JSF Labs voices</h2><div class="small">Key check, channel voices and voice cloning are on their own page: <a href="#jsf">open JSF Labs voices</a>.</div></section>
     <section class="card"><h2 style="display:block;width:100%">B-roll source <span class="small muted">(stock footage for the documentary styles)</span></h2>
       <div class="seg" role="radiogroup" aria-label="B-roll source" style="margin-top:8px">${[["auto", "Both (API first, then my folder)"], ["api", "Pexels / Pixabay only"], ["folder", "My folder only"]].map(([k, t]) =>
         `<button type="button" role="radio" aria-checked="${st.broll_source === k}" onclick="saveBroll({broll_source:'${k}'})">${t}</button>`).join("")}</div>
@@ -560,49 +561,135 @@ function renderSettings() {
   if (stock.running) renderSettings.t = setTimeout(async () => { if (S.view === "settings") { S.settings.stock = await api("/api/stock");
     if (!S.settings.stock.running) S.settings = await api("/api/settings"); renderSettings(); } }, 2000);
 }
-/* ---- channel voices (2026-12-15): one JSF Labs voice id per channel, saved on this PC (config.local.json) */
-function voicesCard(st) {
-  const jsfKey = (st.keys || []).some((k) => k.id === "jsflabs" && k.set);
-  const opts = (S.jsfVoices || []).map((v) => `<option value="${esc(v.voice_id)}">${esc(v.name)} · ${esc(v.gender)} · ${esc(v.locale)}</option>`).join("");
+/* ------------------------------------------------------------------ JSF Labs page (2026-12-17): its own section in the menu.
+   Key, check, every channel's voice id, clone a voice, my cloned voices, the voice catalog. Voice ids are saved on this PC. */
+function jsfRender() { if (S.view === "jsf") renderJsf(); else if (S.view === "settings") renderSettings(); }
+async function loadJsf() {
+  if (!S.settings) $("view").innerHTML = `<header class="top"><h1>JSF Labs voices</h1></header><div class="empty">Loading...</div>`;
+  S.settings = await api("/api/settings"); renderJsf();
+  const k = (S.settings.keys || []).find((x) => x.id === "jsflabs");
+  if (k && k.set && !S.jsfCheck) checkJsf();
+}
+function renderJsf() {
+  const st = S.settings; if (!st) return;
+  const key = (st.keys || []).find((k) => k.id === "jsflabs") || { set: false };
+  const jsfKey = !!key.set, dis = jsfKey ? "" : "disabled";
+  const opts = (S.jsfClones || []).map((v) => `<option value="${esc(v.voice_id)}">My clone: ${esc(v.name)} · ${esc(v.gender)}</option>`).join("")
+    + (S.jsfVoices || []).map((v) => `<option value="${esc(v.voice_id)}">${esc(v.name)} · ${esc(v.gender)} · ${esc(v.locale)}</option>`).join("");
   const row = (c) => `<div class="keyrow">
       <div><b>${esc(c.name)}</b><div class="small muted mono">${esc(c.id)}${c.source ? " · " + esc(c.source) : ""}</div></div>
       <span class="${c.voice_id ? "good" : "badtext"}" style="min-width:70px">${c.voice_id ? "✓ Set" : "No voice"}</span>
-      <input type="text" id="voice_${esc(c.id)}" list="jsfvoices" placeholder="jsf_default_..." value="${esc(c.voice_id || "")}" autocomplete="off" spellcheck="false">
+      <input type="text" id="voice_${esc(c.id)}" list="jsfvoices" placeholder="jsf_default_... or a clone jsf_..." value="${esc(c.voice_id || "")}" autocomplete="off" spellcheck="false">
       <button class="btn primary" onclick="saveVoice('${esc(c.id)}')">Save</button></div>`;
-  return `<section class="card"><h2 style="display:block;width:100%">Channel voices <span class="small muted">(JSF Labs voice id for each channel's voice-over)</span></h2>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:8px 0 12px">
-      <select id="jsflang">${[["en", "English"], ["ur", "Urdu"], ["hi", "Hindi"], ["ar", "Arabic"], ["es", "Spanish"], ["", "All languages"]].map(([k, t]) =>
-        `<option value="${k}" ${(S.jsfLang ?? "en") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
-      <select id="jsfgender">${[["", "Any voice"], ["male", "Male"], ["female", "Female"]].map(([k, t]) =>
-        `<option value="${k}" ${(S.jsfGender || "") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
-      <button class="btn" onclick="loadJsfVoices()" ${jsfKey ? "" : "disabled"}>${S.jsfLoading ? "Loading..." : "Load JSF Labs voices"}</button>
-      <span class="small ${jsfKey ? "muted" : "badtext"}">${jsfKey ? (S.jsfVoices ? `${S.jsfVoices.length} voices loaded - click a box below and pick one, or paste an id` : "Free: listing voices costs no characters.") : "Add the JSF Labs key above first."}</span></div>
-    <datalist id="jsfvoices">${opts}</datalist>
-    ${(st.voices || []).map(row).join("")}
-    <div class="small muted" style="margin-top:8px">Saved on this PC only. A channel with no voice uses the ai33 backup (if its key is set) or this PC's local voice.</div>
-  </section>`;
+  const use = (id) => `<button class="btn sm" onclick="copy('${esc(id)}')">Copy id</button>`;
+  const cf = S.cf || (S.cf = { name: "", gender: "Male", lang: "en" });
+  $("view").innerHTML = `
+  <header class="top"><h1>JSF Labs voices</h1><span class="muted small">The AI voice of every channel. The key and the voice ids stay on this PC.</span></header>
+  <div class="content"><section class="col-main">
+    <section class="card"><h2 style="display:block;width:100%">1 · JSF Labs key</h2>
+      <div class="keyrow">
+        <div><b>JSF Labs API key</b> <span class="chip">needed</span><div class="small muted">Starts with jsf_. Copy it from your JSF Labs dashboard.</div></div>
+        <span class="${jsfKey ? "good" : "badtext"}" style="min-width:70px">${jsfKey ? "✓ Set" : "Not set"}</span>
+        <input type="password" id="key_jsflabs" placeholder="${jsfKey ? "paste a new key to replace" : "paste key (jsf_...)"}" autocomplete="off" spellcheck="false">
+        <button class="btn primary" onclick="saveKey('jsflabs')">Save</button>
+        ${jsfKey ? `<button class="btn" onclick="clearKey('jsflabs')">Remove</button>` : ""}</div>
+      <div style="display:flex;gap:10px;align-items:center;margin-top:10px">
+        <button class="btn" onclick="checkJsf()" ${dis}>Check key</button>
+        ${S.jsfCheck ? `<span class="small ${S.jsfCheck.ok ? "good" : "badtext"}">${S.jsfCheck.ok ? "✓ " : ""}${esc(S.jsfCheck.message)}</span>`
+          : `<span class="small muted">${jsfKey ? "Free check - costs no characters." : "Save the key first."}</span>`}</div>
+    </section>
+
+    <section class="card"><h2 style="display:block;width:100%">2 · Clone a voice <span class="small muted">(free on JSF Labs, unlimited clones)</span></h2>
+      <div class="small muted" style="margin:4px 0 10px">Sample: <b>one voice only, 10-30 s, clean</b> (no music, no noise, no second speaker). WAV / MP3 / any audio or video file - the first 30 s are used.
+        JSF Labs needs at least 10,000 characters left on the key to clone.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <input type="file" id="clonefile" accept="audio/*,video/*">
+        <input type="text" id="clonename" placeholder="Voice name, e.g. SF Narrator" maxlength="80" style="min-width:220px" value="${esc(cf.name)}" oninput="S.cf.name=this.value">
+        <select id="clonegender" onchange="S.cf.gender=this.value">${["Male", "Female", "Neutral", "Unspecified"].map((g) => `<option ${cf.gender === g ? "selected" : ""}>${g}</option>`).join("")}</select>
+        <select id="clonelang" onchange="S.cf.lang=this.value">${[["en", "English"], ["ur", "Urdu"], ["hi", "Hindi"], ["ar", "Arabic"], ["es", "Spanish"]].map(([k, t]) => `<option value="${k}" ${cf.lang === k ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+      <label class="small" style="display:block;margin:12px 0"><input type="checkbox" id="cloneok"> I have the right to clone this voice (my own voice, or the speaker agreed). Never a real person without permission.</label>
+      <div style="display:flex;gap:10px;align-items:center"><button class="btn primary" onclick="cloneVoice()" ${jsfKey && !S.cloning ? "" : "disabled"}>${S.cloning ? "Cloning... (up to a minute)" : "Clone voice"}</button>
+      ${jsfKey ? "" : '<span class="small badtext">Save the JSF Labs key in step 1 first.</span>'}</div>
+      ${S.cloned ? `<div class="attn" style="margin-top:12px"><span class="dot" style="background:var(--ok)"></span><div><b>Cloned: ${esc(S.cloned.name)}</b>
+        <div class="small"><span class="mono">${esc(S.cloned.voice_id)}</span> (${S.cloned.seconds} s sample) ${use(S.cloned.voice_id)} - pick it for a channel in step 3.</div></div></div>` : ""}
+    </section>
+
+    <section class="card"><h2 style="display:block;width:100%">3 · Channel voices <span class="small muted">(the voice of each channel's voice-over)</span></h2>
+      <div class="small muted" style="margin:4px 0 10px">Click a box and pick a voice (your clones + the loaded catalog), or paste an id, then Save. Saved on this PC only - set it on each PC.
+        A channel with no voice uses the ai33 backup (if its key is set) or this PC's local voice.</div>
+      <datalist id="jsfvoices">${opts}</datalist>
+      ${(st.voices || []).map(row).join("")}
+    </section>
+
+    <section class="card"><h2 style="display:block;width:100%">4 · My cloned voices ${S.jsfClones ? `<span class="small muted">(${S.jsfClones.length})</span>` : ""}</h2>
+      <div style="display:flex"><button class="btn" onclick="loadJsfClones()" ${dis}>${S.jsfClones ? "Refresh" : "Show my cloned voices"}</button></div>
+      ${S.jsfClones ? (S.jsfClones.length ? `<div class="tablewrap" style="margin-top:10px"><table><thead><tr><th>Name</th><th>Voice id</th><th>Gender</th><th>Language</th><th></th></tr></thead><tbody>
+        ${S.jsfClones.map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.voice_id)}</td><td>${esc(v.gender)}</td><td>${esc(v.language)}</td><td>${use(v.voice_id)}</td></tr>`).join("")}</tbody></table></div>`
+        : '<div class="small muted" style="margin-top:10px">No cloned voices yet - clone one in step 2.</div>') : ""}
+    </section>
+
+    <section class="card"><h2 style="display:block;width:100%">5 · JSF Labs voice catalog <span class="small muted">(ready-made voices, free to list)</span></h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <select id="jsflang">${[["en", "English"], ["ur", "Urdu"], ["hi", "Hindi"], ["ar", "Arabic"], ["es", "Spanish"], ["", "All languages"]].map(([k, t]) =>
+          `<option value="${k}" ${(S.jsfLang ?? "en") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <select id="jsfgender">${[["", "Any voice"], ["male", "Male"], ["female", "Female"]].map(([k, t]) =>
+          `<option value="${k}" ${(S.jsfGender || "") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <button class="btn" onclick="loadJsfVoices()" ${dis}>${S.jsfLoading ? "Loading..." : "Load voices"}</button>
+        ${S.jsfVoices ? `<span class="small muted">${S.jsfVoices.length} voices - they are in the channel boxes of step 3 too</span>` : ""}</div>
+      ${S.jsfVoices && S.jsfVoices.length ? `<div class="tablewrap" style="margin-top:10px;max-height:420px;overflow:auto"><table><thead><tr><th>Name</th><th>Voice id</th><th>Gender</th><th>Locale</th><th></th></tr></thead><tbody>
+        ${S.jsfVoices.map((v) => `<tr><td>${esc(v.name)}</td><td class="mono">${esc(v.voice_id)}</td><td>${esc(v.gender)}</td><td>${esc(v.locale)}</td><td>${use(v.voice_id)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+    </section>
+  </section></div>`;
+}
+async function checkJsf() {
+  S.jsfCheck = { ok: false, message: "checking..." }; jsfRender();
+  S.jsfCheck = await api("/api/jsf-check"); jsfRender();
+}
+async function loadJsfClones() {
+  const r = await api("/api/jsf-clones");
+  if (r.error) return toast(r.error);
+  S.jsfClones = r.voices; jsfRender(); toast(`${r.voices.length} cloned voice(s)`);
+}
+async function cloneVoice() {
+  const f = $("clonefile").files[0], name = $("clonename").value.trim();
+  if (!f) return toast("Choose the voice sample file first");
+  if (name.length < 2) return toast("Give the voice a name");
+  if (!$("cloneok").checked) return toast("Tick the permission box first");
+  if (f.size > 200 * 1024 * 1024) return toast("That file is too big - use a short audio clip");
+  S.cloning = true; S.cloned = null; jsfRender();
+  try {
+    const up = await fetch("/api/upload-file?name=" + encodeURIComponent(f.name), { method: "PUT", body: f });
+    const u = await up.json();
+    if (u.error) throw new Error(u.error);
+    const r = await api("/api/jsf-clone", { file: f.name, name, gender: S.cf.gender, language: S.cf.lang, consent: true });
+    if (r.error) throw new Error(r.error);
+    S.cloned = r; S.cf.name = ""; toast("Voice cloned");
+    try { const c = await api("/api/jsf-clones"); if (!c.error) S.jsfClones = c.voices; } catch (e) {}
+  } catch (e) { toast(String(e.message || e)); }
+  S.cloning = false; jsfRender();
 }
 async function loadJsfVoices() {
-  S.jsfLang = $("jsflang").value; S.jsfGender = $("jsfgender").value; S.jsfLoading = true; renderSettings();
+  S.jsfLang = $("jsflang").value; S.jsfGender = $("jsfgender").value; S.jsfLoading = true; jsfRender();
   const r = await api(`/api/jsf-voices?language=${encodeURIComponent(S.jsfLang)}&gender=${encodeURIComponent(S.jsfGender)}`);
   S.jsfLoading = false;
-  if (r.error) { renderSettings(); return toast(r.error); }
-  S.jsfVoices = r.voices; renderSettings(); toast(`${r.voices.length} JSF Labs voices`);
+  if (r.error) { jsfRender(); return toast(r.error); }
+  S.jsfVoices = r.voices; jsfRender(); toast(`${r.voices.length} JSF Labs voices`);
 }
 async function saveVoice(id) {
   const r = await api("/api/voices", { style: id, voice_id: $("voice_" + id).value.trim() });
   if (r.error) return toast(r.error);
-  S.settings.voices = r.voices; renderSettings(); toast("Voice saved for this channel");
+  S.settings.voices = r.voices; jsfRender(); toast("Voice saved for this channel");
 }
 async function saveKey(id) {
   const v = $("key_" + id).value.trim(); if (!v) return toast("Paste the key first");
   const r = await api("/api/keys", { id, value: v });
   if (r.error) return toast(r.error);
-  S.settings.keys = r.keys; renderSettings(); toast("Key saved"); refresh();
+  S.settings.keys = r.keys; if (id === "jsflabs") S.jsfCheck = null; jsfRender(); toast("Key saved"); refresh();
+  if (id === "jsflabs" && S.view === "jsf") checkJsf();
 }
 async function clearKey(id) {
   if (!confirm("Remove this key from this PC?")) return;
-  const r = await api("/api/keys", { id, value: "" }); S.settings.keys = r.keys; renderSettings(); toast("Key removed"); refresh();
+  const r = await api("/api/keys", { id, value: "" }); S.settings.keys = r.keys; S.jsfCheck = null; jsfRender(); toast("Key removed"); refresh();
 }
 async function saveLib() {
   const r = await api("/api/settings", { media_library: $("libpath").value.trim() });

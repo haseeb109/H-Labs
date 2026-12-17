@@ -133,3 +133,87 @@ def check_key():
         return True, "key ok"
     c, msg, _e = _err(code, j)
     return False, f"JSF Labs {c}: {msg}".strip()
+
+
+# ---------------------------------------------------------------- voice cloning (2026-12-17)
+# POST /api/v1/voice-clone (multipart: audio, name, gender, language) -> data.voiceId. Free, unlimited clones, but the key needs
+# at least 10,000 available characters (402 UPGRADE_REQUIRED). Best sample: one clean voice, 10-30 s, no music or noise.
+# Clone only a voice you have the right to use (your own, or a narrator who agreed) - never a real person without consent.
+CLONE_GENDERS = ("Male", "Female", "Neutral", "Unspecified")
+
+
+def prepare_sample(src, out_dir, max_s=30.0):
+    """Any audio / video file -> a clean mono 44.1 kHz WAV of at most max_s seconds. -> (wav, seconds)."""
+    import subprocess
+    src, out_dir = Path(src), Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    wav = out_dir / (src.stem[:60] + "_sample.wav")
+    r = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-vn", "-ac", "1", "-ar", "44100",
+                        "-t", f"{max_s:.0f}", "-af", "loudnorm=I=-18:TP=-2", str(wav)], capture_output=True, text=True)
+    if r.returncode or not wav.exists():
+        raise JSFError("BAD_SAMPLE", f"could not read the sample ({(r.stderr or '').strip()[-200:]})")
+    p = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(wav)],
+                       capture_output=True, text=True).stdout.strip()
+    try:
+        secs = float(p.splitlines()[0])
+    except (ValueError, IndexError):
+        secs = 0.0
+    if secs < 8:
+        raise JSFError("SAMPLE_TOO_SHORT", f"the sample is {secs:.0f} s - use a clean 10-30 s recording of one voice")
+    return wav, secs
+
+
+def clone(sample, name, gender="Unspecified", language="en", key=None, timeout=300):
+    """sample (WAV/MP3 <= 25 MB) -> {voiceId, name, language, gender, sampleUrl, createdAt}."""
+    import uuid
+    sample = Path(sample)
+    name = (name or "").strip()
+    if not 2 <= len(name) <= 80:
+        raise JSFError("VALIDATION_ERROR", "the voice name must be 2-80 characters")
+    if gender not in CLONE_GENDERS:
+        gender = "Unspecified"
+    language = (language or "en").strip().lower()[:2] or "en"
+    data = sample.read_bytes()
+    if len(data) > 25 * 1024 * 1024:
+        raise JSFError("AUDIO_TOO_LARGE", "the sample is over 25 MB - use 10-30 s of audio")
+    b = "----hlabs" + uuid.uuid4().hex
+    parts = []
+    for k, v in (("name", name), ("gender", gender), ("language", language)):
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
+    ctype = "audio/mpeg" if sample.suffix.lower() == ".mp3" else "audio/wav"
+    parts.append(f'--{b}\r\nContent-Disposition: form-data; name="audio"; filename="{sample.name}"\r\n'
+                 f"Content-Type: {ctype}\r\n\r\n".encode("utf-8") + data + b"\r\n")
+    body = b"".join(parts) + f"--{b}--\r\n".encode()
+    req = urllib.request.Request(BASE + "/voice-clone", method="POST", data=body,
+                                 headers={"x-api-key": key or api_key(), "Content-Type": f"multipart/form-data; boundary={b}",
+                                          "Accept": "application/json", "User-Agent": UA})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            code, j = r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            code, j = e.code, json.loads(e.read().decode("utf-8") or "{}")
+        except ValueError:
+            code, j = e.code, {}
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        raise JSFError("NOT_REACHABLE", f"www.jsflabs.io not reachable ({getattr(e, 'reason', e)})")
+    if code in (200, 201) and j.get("success"):
+        return j.get("data") or {}
+    c, msg, e = _err(code, j)
+    if c == "VALIDATION_ERROR" and e.get("fields"):
+        msg = msg + " " + "; ".join(f"{k}: {v}" for k, v in e["fields"].items())
+    raise JSFError(c, msg, code)
+
+
+def clones(key=None):
+    """The voices cloned with this key's account (free) -> list of {voice_id, name, gender, language, sample_url, created_at}."""
+    out, page = [], 1
+    while True:
+        code, j, _ = _call("GET", f"/voices/clones?limit=100&page={page}", key=key, timeout=60)
+        if code != 200 or not j.get("success"):
+            c, msg, _e = _err(code, j)
+            raise JSFError(c, msg, code)
+        out += j.get("data") or []
+        if not (j.get("pagination") or {}).get("has_more") or page >= 20:
+            return out
+        page += 1
