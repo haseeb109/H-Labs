@@ -153,7 +153,7 @@ def check(items, *, variant, pack, source_len=None, segs=None, voice=None, facts
         if voice is not None:
             d = voice.get(x["n"])
             if d is None:
-                P.append(f"V{x['n']}: voice file missing (voice/V{x['n']:02d}.mp3)")
+                P.append(f"V{x['n']}: no voice file yet - render makes it with the Sovereign Files JSF Labs voice")
             elif d > vc["max_seconds"] + 0.05:
                 P.append(f"V{x['n']}: voice clip is {d:.1f} s (max {vc['max_seconds']:.0f} s) - split the block")
     for x in items:

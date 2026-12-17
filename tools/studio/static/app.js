@@ -31,7 +31,7 @@ const shortUrl = (u) => isLink(u) ? u.replace(/^https?:\/\/(www\.)?/, "").slice(
 function route() {
   S.view = (location.hash || "#queue").slice(1) || "queue";
   document.querySelectorAll(".navlink").forEach((a) => a.classList.toggle("on", a.dataset.view === S.view));
-  if (S.view === "library") loadLibrary(); else if (S.view === "cases") loadCases(); else if (S.view === "settings") loadSettings(); else if (S.view === "jsf") loadJsf(); else render();
+  if (S.view === "library") loadLibrary(); else if (S.view === "cases") loadCases(); else if (S.view === "settings") loadSettings(); else if (S.view === "jsf") loadJsf(); else if (S.view === "sf") loadSf(); else render();
 }
 window.addEventListener("hashchange", route);
 
@@ -55,6 +55,7 @@ function render() {
   if (S.view === "cases") return CL.data ? renderCases() : loadCases();
   if (S.view === "settings") return S.settings ? null : loadSettings();
   if (S.view === "jsf") return S.settings ? null : loadJsf();
+  if (S.view === "sf") return SF.list ? null : loadSf();
   return renderQueue();
 }
 
@@ -889,3 +890,143 @@ async function closeUpdateResult() { $("updlayer") && $("updlayer").remove(); aw
   await refresh(); route();
   setInterval(refresh, 2000);
 })();
+
+/* ------------------------------------------------------------------ Sovereign Files v11 (2026-12-17)
+   One case per video from a job folder: hearing video + Step 2 cut list + Step 4 script (+ fact sheet, titles).
+   The flow is the channel doc's master prompt: paste it in Claude with the transcript, type NEXT for each step. */
+const SF = { list: null, job: null, sel: "", poll: null, busy: false };
+const SF_BOX = [
+  ["cuts", "Step 2 · Cut list", "Paste the CUT LIST table and the REMOVE list exactly as Claude gives them. The script's [CLIP n] reads IN / OUT from here.", 8],
+  ["script", "Step 4 · Script", "V1, V2 ... narration blocks and the tags [CLIP n] [LABEL: Month Year, Place] [KEY] [SENTENCE: exact words] [BROLL: source] [BLUR a to b: what], ending with [END].", 14],
+  ["facts", "Step 3 · Fact sheet (Full Story)", "The fact sheet with sources. LABEL dates / places and CHARGE statutes must be in here. A Hearing Cut can leave the hearing facts here.", 6],
+  ["titles", "Step 5 · Titles", "One title a line - each is checked: Judge Boyd in the first 45 characters, 55-80 characters, one CAPS word, (Full Story) only on a Full Story, no banned words.", 3],
+];
+async function loadSf(name) {
+  if (name !== undefined) SF.sel = name;
+  const r = await api("/api/sf");
+  SF.list = r.jobs || []; SF.status = r;
+  if (!SF.sel && SF.list.length) SF.sel = SF.list[0].name;
+  SF.job = SF.sel ? await api("/api/sf?name=" + encodeURIComponent(SF.sel)) : null;
+  if (SF.job && SF.job.error) SF.job = null;
+  renderSf(); sfPoll();
+}
+function sfPoll() {
+  clearTimeout(SF.poll);
+  if (!(SF.status && SF.status.running) && !(SF.job && SF.job.running)) return;
+  SF.poll = setTimeout(async () => {
+    if (S.view !== "sf") return;
+    const st = await api("/api/sf"); SF.status = st;
+    if (SF.job && st.job === SF.job.name) Object.assign(SF.job, { running: st.running, log: st.log, exit: st.exit, action: st.action });
+    if (!st.running && SF.job) SF.job = await api("/api/sf?name=" + encodeURIComponent(SF.job.name));
+    renderSfRun(); sfPoll();
+  }, 2000);
+}
+function sfField(id) { const e = $(id); return e ? e.value : undefined; }
+function sfCollect() {
+  const d = { name: SF.job ? SF.job.name : (sfField("sfnew") || "").trim(), variant: sfField("sfvariant"), date: sfField("sfdate"), defendant: sfField("sfdef") };
+  for (const [k] of SF_BOX) { const v = sfField("sf_" + k); if (v !== undefined) d[k] = v; }
+  return d;
+}
+async function sfSave(extra, quiet) {
+  const d = Object.assign(sfCollect(), extra || {});
+  if (!d.name) return toast("Type a job name first");
+  const r = await api("/api/sf", d);
+  if (r.error) { toast(r.error); return null; }
+  SF.job = r; SF.sel = r.name;
+  const l = await api("/api/sf"); SF.list = l.jobs || [];
+  if (!quiet) toast("Saved");
+  renderSf(); return r;
+}
+async function sfNew() {
+  const n = (sfField("sfnew") || "").trim();
+  if (!n) return toast("Type a name, e.g. 2026-12-18 Smith HC");
+  SF.job = null; SF.sel = n;
+  await sfSave({ name: n, variant: sfField("sfvariant") || "hearing_cut", date: new Date().toISOString().slice(0, 10), defendant: "" });
+}
+async function sfPick(kind) {
+  if (!SF.job) return toast("Make or open a job first");
+  toast("A file window opened on this PC ...");
+  const r = await api("/api/pick", {});
+  if (!r.path) return;
+  await sfSave(kind === "video" ? { video: r.path } : { transcript_file: r.path });
+}
+async function sfRun(action) {
+  if (!SF.job) return;
+  if (!(await sfSave(null, true))) return;
+  const confirm_tts = !!($("sfconfirm") && $("sfconfirm").checked);
+  const r = await api("/api/sf-run", { name: SF.job.name, action, confirm_tts });
+  if (r.error) return toast(r.error);
+  Object.assign(SF.job, r); SF.status = r; renderSfRun(); sfPoll();
+}
+async function sfCopyPrompt() {
+  const r = await api("/api/sf-prompt" + (SF.job ? "?name=" + encodeURIComponent(SF.job.name) : ""));
+  if (r.error) return toast(r.error);
+  copy(r.text);
+  if (SF.job && !SF.job.transcript) toast("Copied - the transcript is not in it yet: press Make transcript first, or paste it yourself");
+}
+function renderSfRun() {
+  const box = $("sfrun"); if (!box || !SF.job) return;
+  const j = SF.job, mine = j.job === j.name || SF.status && SF.status.job === j.name;
+  const busy = j.running, other = SF.status && SF.status.running && SF.status.job !== j.name;
+  const ACT = { transcript: "Making the transcript", check: "Checking", test: "Rendering the 60 s test", render: "Rendering the full video" };
+  box.innerHTML = `
+    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <button class="btn" onclick="sfRun('check')" ${busy || other ? "disabled" : ""}>Check</button>
+      <button class="btn" onclick="sfRun('test')" ${busy || other ? "disabled" : ""}>60 s test render</button>
+      <button class="btn primary" onclick="sfRun('render')" ${busy || other ? "disabled" : ""}>Render full video</button>
+      <label class="small"><input type="checkbox" id="sfconfirm"> Sardar OK'd voice over 5,000 characters</label>
+      <span class="small muted">${busy ? esc(ACT[j.action] || j.action) + " ..." : other ? "busy with " + esc(SF.status.job) : ""}</span></div>
+    ${mine && j.log && j.log.length ? `<pre class="mono small" style="margin-top:10px;max-height:300px;overflow:auto;white-space:pre-wrap">${esc(j.log.join("\n"))}</pre>` : ""}
+    ${!busy && mine && j.exit != null ? `<div class="small ${j.exit === 0 ? "good" : "badtext"}" style="margin-top:6px">${j.exit === 0 ? "✓ done" : "stopped - read the lines above (exit " + j.exit + ")"}</div>` : ""}
+    ${(j.outputs || []).length ? `<div style="margin-top:12px"><b>Videos</b>${j.outputs.map((o) => `<div class="small"><a href="/files/${o.rel.split("/").map(encodeURIComponent).join("/")}" target="_blank">${esc(o.name)}</a> <span class="muted">${o.mb} MB</span></div>`).join("")}</div>` : ""}`;
+}
+function renderSf() {
+  if (S.view !== "sf") return;
+  renderSide();
+  const j = SF.job, m = (j && j.meta) || {};
+  const jobs = SF.list || [];
+  const opt = jobs.map((x) => `<option value="${esc(x.name)}" ${j && j.name === x.name ? "selected" : ""}>${esc(x.name)} · ${x.variant === "full_story" ? "FS" : "HC"}${x.videos ? " · " + x.videos + " video" : ""}</option>`).join("");
+  const hasVid = j && j.source.some((f) => /\.(mp4|mkv|webm|mov|m4v)$/i.test(f));
+  const hasTx = j && (j.source.some((f) => /\.(json3?|vtt|srt)$/i.test(f)) || j.source.some((f) => /\[[A-Za-z0-9_-]{11}\]/.test(f)));
+  $("view").innerHTML = `
+  <header class="top"><h1>Sovereign Files v11</h1><span class="muted small">One Judge Boyd case per video · Hearing Cut 8-12 min · Full Story 35-45 min · own look, voice and music</span></header>
+  <div class="content"><section class="col-main">
+    <section class="card"><h2 style="display:block;width:100%">1 · Job (one case = one job)</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        ${jobs.length ? `<select onchange="loadSf(this.value)">${opt}</select>` : ""}
+        <input type="text" id="sfnew" placeholder="new job, e.g. 2026-12-18 Smith HC" maxlength="60" style="min-width:240px">
+        <button class="btn" onclick="sfNew()">New job</button></div>
+      ${j ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px">
+        <select id="sfvariant">${[["hearing_cut", "Hearing Cut (8-12 min)"], ["full_story", "Full Story (35-45 min)"]].map(([k, t]) => `<option value="${k}" ${(m.variant || "hearing_cut") === k ? "selected" : ""}>${t}</option>`).join("")}</select>
+        <label class="small">Publish date <input type="text" id="sfdate" placeholder="YYYY-MM-DD" maxlength="10" style="width:120px" value="${esc(m.date || "")}"></label>
+        <input type="text" id="sfdef" placeholder="Defendant name" value="${esc(m.defendant || "")}" maxlength="80">
+        <button class="btn" onclick="sfSave()">Save</button></div>
+        <div class="small muted" style="margin-top:6px">Export name: SF_${esc(m.date || "YYYY-MM-DD")}_${(m.variant || "hearing_cut") === "full_story" ? "FS" : "HC"}_${esc(((m.defendant || "").trim().split(/\s+/).pop()) || "Defendant")}.mp4 · folder <span class="mono">${esc(j.folder)}</span></div>` : `<div class="small muted" style="margin-top:8px">Type a name and press New job.</div>`}
+    </section>
+    ${j ? `
+    <section class="card"><h2 style="display:block;width:100%">2 · Hearing video + transcript</h2>
+      <div class="small muted" style="margin-bottom:10px">Download the stream on the Download page first (its file name keeps the [video id], so Judge Boyd transcripts that ship with H Labs are found).
+        No transcript file? Make transcript uses the shipped one, or whisper on this PC.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <button class="btn" onclick="sfPick('video')">${ICON.folder} Pick hearing video</button>
+        <button class="btn" onclick="sfPick('transcript')">${ICON.folder} Pick transcript (.vtt / .srt / .json)</button>
+        <span class="small ${hasVid ? "good" : "badtext"}">${hasVid ? "✓ video" : "no video yet"}</span>
+        <span class="small ${hasTx ? "good" : "muted"}">${hasTx ? "✓ transcript" : "transcript: shipped or whisper"}</span></div>
+      ${j.source.length ? `<div class="small mono muted" style="margin-top:6px">${j.source.map(esc).join(" · ")}</div>` : ""}
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:12px">
+        <button class="btn" onclick="sfRun('transcript')" ${hasVid ? "" : "disabled"}>Make transcript for Claude</button>
+        <button class="btn primary" onclick="sfCopyPrompt()">Copy master prompt${j.transcript ? " + transcript" : ""}</button>
+        <span class="small muted">Paste it in a new Claude chat. Claude gives Step 1, then type NEXT for each step (PICK 4 HC · REDO · CUTS · STATUS).</span></div>
+    </section>
+    <section class="card"><h2 style="display:block;width:100%">3 · Claude's answers</h2>
+      ${SF_BOX.map(([k, t, help, rows]) => `<div style="margin-bottom:14px"><b>${t}</b><div class="small muted">${help}</div>
+        <textarea class="links" id="sf_${k}" rows="${rows}" spellcheck="false" style="margin-top:6px;min-height:${rows * 20}px">${esc(j.texts[k] || "")}</textarea></div>`).join("")}
+      <button class="btn primary" onclick="sfSave()">Save</button>
+    </section>
+    <section class="card"><h2 style="display:block;width:100%">4 · Check and render</h2>
+      <div class="small muted" style="margin-bottom:10px">Check runs every rule first (cut list, clip order, cold open, word counts, SENTENCE matches the judge, titles, voice). Render makes the voice with the Sovereign Files JSF Labs voice (set it on <a href="#jsf">JSF Voices</a>), then the video at 1920x1080 30 fps, -14 LUFS.</div>
+      <div id="sfrun"></div>
+    </section>` : ""}
+  </section></div>`;
+  renderSfRun();
+}

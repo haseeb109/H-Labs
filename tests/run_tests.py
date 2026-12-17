@@ -2895,7 +2895,9 @@ def t58_studio_update():
         SV.UPD_PENDING.write_text(json.dumps({"version": "2026.01.01", "commit": back[:7], "commit_full": back, "paused_before": False}))
         SV.QFILE.write_text(json.dumps({"jobs": [], "paused": True}))
         r = SV.finish_update()
-        assert r["changed"] and r["from_version"] == "2026.01.01" and len(r["changes"]) == 2 and r["to_commit"] == head[:len(r["to_commit"])]
+        n = int(SV._git("rev-list", "--count", f"{back}..HEAD").stdout.strip())   # 2 on a straight line, more after a merge
+        assert r["changed"] and r["from_version"] == "2026.01.01" and len(r["changes"]) == min(n, 40) >= 2 \
+            and r["to_commit"] == head[:len(r["to_commit"])], (len(r["changes"]), n)
         assert not SV.UPD_PENDING.exists() and json.loads(SV.QFILE.read_text())["paused"] is False, "the queue must run again"
         assert SV.version_info()["last_update"]["seen"] is False
         SV.mark_update_seen()
@@ -3221,6 +3223,57 @@ def t87_sovereign_files_pack():
         assert (d / pack["prompts"][k]).exists(), k
     master = (d / pack["prompts"]["master"]).read_text(encoding="utf-8")
     assert "[CLIP n]" in master and "STEP 7" in master and "ai33" not in master
+
+
+def t90_studio_sovereign_files():
+    """Owner 2026-12-17: "isko studio ma new style rakhna" - Studio > Sovereign Files: a job per case, the four text boxes
+    saved to the job folder, the hearing video brought into source/, safe job names, the master prompt with the transcript."""
+    import tempfile
+    from unittest import mock
+    sys.path.insert(0, str(ROOT / "tools" / "studio"))
+    import server as SV
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        vid = td / "hearing [0oG8RyxtKTc].mp4"
+        vid.write_bytes(b"not really a video")
+        with mock.patch.object(SV, "OUT", td / "out"), mock.patch.object(SV, "SF_DIR", td / "out" / "sovereign_files"):
+            for bad in ("../x", "", "a/b", "..", " "):
+                try:
+                    SV.sf_save({"name": bad})
+                    raise AssertionError(f"job name {bad!r} accepted")
+                except ValueError:
+                    pass
+            try:
+                SV.sf_save({"name": "J1", "date": "18-12-2026"})
+                raise AssertionError("bad date accepted")
+            except ValueError:
+                pass
+            r = SV.sf_save({"name": "2026-12-18 Smith HC", "variant": "hearing_cut", "date": "2026-12-18", "defendant": "John Smith",
+                            "cuts": "| Clip | IN | OUT |\r\n| 1 | 00:05:41 | 00:05:56 |", "script": "[CLIP 1]\nV1 hi\n[END]",
+                            "titles": "Judge Boyd ...", "video": str(vid)})
+            job = td / "out" / "sovereign_files" / "2026-12-18 Smith HC"
+            assert (job / "source" / vid.name).exists() and (job / "voice").is_dir(), r
+            assert "\r" not in (job / "cuts.txt").read_text(encoding="utf-8") and r["texts"]["script"].startswith("[CLIP 1]")
+            assert r["meta"] == {"variant": "hearing_cut", "date": "2026-12-18", "defendant": "John Smith"}, r["meta"]
+            assert [j["name"] for j in SV.sf_list()] == ["2026-12-18 Smith HC"]
+            try:
+                SV.sf_save({"name": "2026-12-18 Smith HC", "video": str(td / "notes.txt")})
+                raise AssertionError("a .txt accepted as the hearing video")
+            except ValueError:
+                pass
+            p = SV.sf_prompt()["text"]
+            assert p.startswith("You are the Sovereign Files case editor") and "[paste the full transcript" in p
+            (job / "transcript_for_claude.txt").write_text("[0:05:41] you knew the rules\n", encoding="utf-8")
+            p = SV.sf_prompt("2026-12-18 Smith HC")["text"]
+            assert p.rstrip().endswith("[0:05:41] you knew the rules") and "[paste the full transcript" not in p
+            try:
+                SV.sf_run({"name": "2026-12-18 Smith HC", "action": "rm -rf"})
+                raise AssertionError("unknown action accepted")
+            except ValueError:
+                pass
+    idx = (ROOT / "tools" / "studio" / "static" / "index.html").read_text(encoding="utf-8")
+    js = (ROOT / "tools" / "studio" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'href="#sf"' in idx and "function renderSf" in js and "/api/sf-run" in js
 
 
 def t88_jsflabs_voice():
@@ -4265,6 +4318,7 @@ def main():
     check(88, "JSF Labs voice for every channel + channel voice ids", t88_jsflabs_voice)
     check(89, "JSF Labs voice cloning from Studio", t89_jsflabs_clone)
     check(87, "Sovereign Files v11 pack + script checks", t87_sovereign_files_pack)
+    check(90, "Studio Sovereign Files page (jobs, texts, prompt)", t90_studio_sovereign_files)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

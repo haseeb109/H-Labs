@@ -63,7 +63,7 @@ def _wrap(text, n):
 
 class Job:
     def __init__(self, job_dir, pack_dir, variant, *, preset="medium", ui=print, test60=False, voice_provider=None,
-                 confirmed_tts=False, thumb=None, date=None, defendant=None):
+                 confirmed_tts=False, thumb=None, date=None, defendant=None, whisper=False):
         self.job = Path(job_dir)
         self.pdir = Path(pack_dir)
         self.pack = json.loads((self.pdir / "pack.json").read_text(encoding="utf-8"))
@@ -99,6 +99,7 @@ class Job:
         self.rng = random.Random(7)
         self.source = self._source()
         self.source_len = dur(self.source) if self.source else None
+        self.whisper = whisper
         self.segs = self._transcript()
         txt = (self.job / "script.txt").read_text(encoding="utf-8") if (self.job / "script.txt").exists() else ""
         self.items, self.parse_errors = S.parse(txt)
@@ -142,6 +143,12 @@ class Job:
                 segs = T.bundled(m.group(1))
                 if segs:
                     return segs
+        if self.source and self.whisper:            # Studio: no transcript file -> make one on this PC, kept in source/
+            self.ui("no transcript in source/ - making one with whisper (a long stream takes a while) ...")
+            segs = T.whisper_safe(str(self.source), ui=self.ui)
+            if segs:
+                T.save(segs, d / "transcript.json")
+                return segs
         return None
 
     def voice_files(self):

@@ -1080,6 +1080,155 @@ def stock_status():
     return {"running": bool(pr and pr.poll() is None), "log": tail}
 
 
+# ------------------------------------------------------------------ Sovereign Files v11 (2026-12-17)
+# A script-driven channel, not a stream style: a job folder (hearing video + Step 2 cut list + Step 4 script + fact sheet +
+# titles) becomes one video. The page runs tools/sovereign_files.py (check / 60 s test / full render) in the background.
+SF_DIR = OUT / "sovereign_files"
+SF_PACK = ROOT / "styles" / "sovereign_files_v11"
+SF_TEXTS = {"cuts": "cuts.txt", "script": "script.txt", "facts": "facts.txt", "titles": "titles.txt"}
+SF_NAME_RX = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,59}$")
+_sf = {"proc": None, "job": None, "action": None}
+
+
+def _sf_job(name):
+    name = (name or "").strip()
+    if not SF_NAME_RX.match(name) or ".." in name:
+        raise ValueError("job name: letters, numbers, space, - _ . (max 60)")
+    return SF_DIR / name
+
+
+def _sf_meta(d):
+    try:
+        return json.loads((d / "job.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def sf_list():
+    if not SF_DIR.exists():
+        return []
+    out = []
+    for d in sorted((p for p in SF_DIR.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime, reverse=True):
+        m = _sf_meta(d)
+        out.append({"name": d.name, "variant": m.get("variant", "hearing_cut"), "defendant": m.get("defendant", ""),
+                    "date": m.get("date", ""), "videos": len(list(d.glob("SF_*.mp4")))})
+    return out
+
+
+def sf_get(name):
+    d = _sf_job(name)
+    if not d.exists():
+        raise ValueError(f"no job '{name}'")
+    src = d / "source"
+    files = sorted(p.name for p in src.glob("*")) if src.exists() else []
+    rel = d.relative_to(OUT).as_posix()
+    vids = sorted(d.glob("SF_*.mp4"), key=lambda p: p.stat().st_mtime, reverse=True)
+    return dict(sf_status(name), name=d.name, meta=_sf_meta(d), source=files,
+                texts={k: (d / f).read_text(encoding="utf-8") if (d / f).exists() else "" for k, f in SF_TEXTS.items()},
+                transcript=(d / "transcript_for_claude.txt").exists(),
+                outputs=[{"name": p.name, "rel": f"{rel}/{p.name}", "mb": round(p.stat().st_size / 1e6, 1)} for p in vids],
+                folder=str(d))
+
+
+def _sf_bring(path, dest_dir, exts):
+    """A file the user picked on this PC -> the job's source/ (hard link when the disk allows, else a copy)."""
+    p = Path(path)
+    if not p.is_file() or p.suffix.lower() not in exts:
+        raise ValueError(f"not a {'/'.join(exts)} file: {p.name}")
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    t = dest_dir / p.name
+    if t.exists() and t.stat().st_size == p.stat().st_size:
+        return t
+    try:
+        os.link(p, t)
+    except OSError:
+        shutil.copy2(p, t)
+    return t
+
+
+def sf_save(d):
+    """Make / update a job: meta, the four text files, and the picked hearing video / transcript."""
+    job = _sf_job(d.get("name"))
+    if d.get("date") and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d["date"])):
+        raise ValueError("date: YYYY-MM-DD")         # checked before the folder is made
+    for sub in ("source", "voice", "broll"):
+        (job / sub).mkdir(parents=True, exist_ok=True)
+    m = _sf_meta(job)
+    if d.get("variant") in ("hearing_cut", "full_story"):
+        m["variant"] = d["variant"]
+    if d.get("date") is not None:
+        m["date"] = d["date"]
+    if d.get("defendant") is not None:
+        m["defendant"] = str(d["defendant"]).strip()[:80]
+    (job / "job.json").write_text(json.dumps(m, indent=1), encoding="utf-8")
+    for k, f in SF_TEXTS.items():
+        if isinstance(d.get(k), str):
+            (job / f).write_text(d[k].replace("\r\n", "\n"), encoding="utf-8")
+    src = job / "source"
+    if d.get("video"):
+        for old in src.glob("*"):                      # one hearing video per job
+            if old.suffix.lower() in (".mp4", ".mkv", ".webm", ".mov", ".m4v") and old.name != Path(d["video"]).name:
+                old.unlink()
+        _sf_bring(d["video"], src, (".mp4", ".mkv", ".webm", ".mov", ".m4v"))
+    if d.get("transcript_file"):
+        _sf_bring(d["transcript_file"], src, (".json", ".json3", ".vtt", ".srt"))
+    return sf_get(job.name)
+
+
+def sf_status(name=None):
+    pr = _sf["proc"]
+    running = bool(pr and pr.poll() is None)
+    log = []
+    if _sf["job"] and (name is None or name == _sf["job"]):
+        try:
+            log = (SF_DIR / _sf["job"] / "_studio.log").read_text(encoding="utf-8", errors="replace").splitlines()[-30:]
+        except OSError:
+            pass
+    return {"running": running, "job": _sf["job"], "action": _sf["action"], "log": log,
+            "exit": None if running or not pr else pr.returncode}
+
+
+def sf_run(d):
+    """action: transcript | check | test (60 s) | render. One run at a time, in the background."""
+    pr = _sf["proc"]
+    if pr and pr.poll() is None:
+        raise ValueError(f"Sovereign Files is already busy ({_sf['action']} on {_sf['job']})")
+    job = _sf_job(d.get("name"))
+    if not job.exists():
+        raise ValueError("save the job first")
+    act = d.get("action")
+    if act not in ("transcript", "check", "test", "render"):
+        raise ValueError("unknown action")
+    m = _sf_meta(job)
+    cmd = [sys.executable, str(ROOT / "tools" / "sovereign_files.py"), {"test": "render"}.get(act, act), str(job),
+           "--variant", m.get("variant") or "hearing_cut", "--whisper"]
+    if m.get("date"):
+        cmd += ["--date", m["date"]]
+    if m.get("defendant"):
+        cmd += ["--defendant", m["defendant"]]
+    if act == "test":
+        cmd += ["--test60", "--preset", "veryfast"]
+    if act in ("test", "render") and d.get("confirm_tts"):
+        cmd.append("--confirm-tts")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
+    log = open(job / "_studio.log", "w", encoding="utf-8")
+    log.write(f"[{_now()}] {act}: {job.name}\n")
+    log.flush()
+    kw = {"creationflags": 0x08000000} if WIN else {}
+    _sf.update(proc=subprocess.Popen(cmd, cwd=ROOT, stdout=log, stderr=subprocess.STDOUT, env=env, **kw), job=job.name, action=act)
+    return sf_status(job.name)
+
+
+def sf_prompt(name=None):
+    """The master prompt, with this job's transcript already under TRANSCRIPT: when it was made."""
+    txt = (SF_PACK / "prompts" / "P0_master_prompt.md").read_text(encoding="utf-8")
+    if name:
+        f = _sf_job(name) / "transcript_for_claude.txt"
+        if f.exists():
+            txt = txt.replace("[paste the full transcript with timestamps here]", f.read_text(encoding="utf-8").strip())
+    return {"text": txt}
+
+
 # ------------------------------------------------------------------ Update from the Studio (2026-11-23)
 # Windows: packages cannot be replaced while this Python runs (same reason menu 8 closes first). So the Update button makes the
 # server exit with code 88; tools\win\studio.ps1 (started by "H Labs Studio.bat") then runs the normal update (setup.ps1 -Update:
@@ -1291,6 +1440,17 @@ def make_handler(studio):
                     return self._send(200, version_info())
                 if u.path == "/api/stock":
                     return self._send(200, stock_status())
+                if u.path == "/api/sf":
+                    nm = (q.get("name") or [""])[0]
+                    try:
+                        return self._send(200, sf_get(nm) if nm else {"jobs": sf_list(), **sf_status()})
+                    except ValueError as e:
+                        return self._send(400, {"error": str(e)})
+                if u.path == "/api/sf-prompt":
+                    try:
+                        return self._send(200, sf_prompt((q.get("name") or [""])[0] or None))
+                    except (ValueError, OSError) as e:
+                        return self._send(400, {"error": str(e)})
                 if u.path == "/api/log":
                     return self._send(200, {"log": studio.job_log((q.get("id") or [""])[0], events=bool(q.get("events")))})
                 if u.path == "/api/text":
@@ -1384,6 +1544,11 @@ def make_handler(studio):
                         return self._send(200, {"ok": False, "error": str(e)[:300]})
                 if u.path == "/api/report":
                     return self._send(200, send_report(studio, d.get("ids") or []))
+                if u.path in ("/api/sf", "/api/sf-run"):
+                    try:
+                        return self._send(200, sf_save(d) if u.path == "/api/sf" else sf_run(d))
+                    except (ValueError, OSError) as e:
+                        return self._send(400, {"error": str(e)[:300]})
                 if u.path == "/api/stock":
                     try:
                         return self._send(200, stock_start(d.get("tags"), d.get("count") or 8))
