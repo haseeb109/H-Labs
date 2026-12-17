@@ -19,12 +19,16 @@ Own pack for the Sovereign Files channel. Nothing here is shared with Trial Tale
 
 ```
 job/
-  script.txt        V blocks + tags (see prompts/H3, H4)
+  script.txt        Step 4 script: V blocks + tags (prompts/P0 master prompt, or P3A / P3B)
+  cuts.txt          Step 2 CUT LIST + REMOVE list as Claude gives them ([CLIP n] reads IN / OUT from here)
+  titles.txt        Step 5 titles, one a line (checked against the title rules)
   facts.txt         facts LABEL / CHARGE lines must come from
   source/           hearing video + transcript (.json/.vtt/.srt), or "[videoId]" in the file name
   voice/            V01.mp3 ... (made by render if missing)
   broll/            files named in [BROLL: ...]
 ```
+
+Flow, rules and QC: `prompts/GUIDELINES.md` (doc "Sovereign Files: stream to final video", 2026-12-17).
 
 ## Commands
 
@@ -32,12 +36,15 @@ job/
 python tools/sovereign_files.py new    <job>
 python tools/sovereign_files.py check  <job> --variant full_story|hearing_cut
 python tools/sovereign_files.py render <job> --variant full_story --test60     # 60 s test
-python tools/sovereign_files.py render <job> --variant hearing_cut --confirm-tts
+python tools/sovereign_files.py render <job> --variant hc --date 2026-12-18 --defendant "John Smith" --confirm-tts
+python tools/sovereign_files.py prompt                     # master prompt for Claude (Steps 1-7, NEXT)
+python tools/sovereign_files.py title "Judge Boyd ..." --variant fs
+python tools/sovereign_files.py voicecopy <job> --date 2026-12-18
 ```
 
 ## Script tags
 
-`V1 ...` (45 words max, voice 15-18 s) · `[COLD OPEN a to b]` · `[CLIP a to b]` · `[LABEL: Month Year, Place]` ·
+`V1 ...` (45 words max, voice 15-18 s) · `[CLIP n]` (cut list) · `[COLD OPEN a to b]` · `[CLIP a to b]` · `[LABEL: Month Year, Place]` ·
 `[CHARGE: charge, statute]` · `[SPEAKER: NAME]` · `[KEY]` (115% zoom 1 s + gold caption) ·
 `[SENTENCE: text]` (1 s freeze, red text, hit) · `[BROLL: source]` · `[BLUR a to b: what]` · `[END]`
 

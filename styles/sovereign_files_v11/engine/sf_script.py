@@ -3,7 +3,7 @@
 A script is plain text. Narration blocks start a line with V1, V2 ... (the text may run on over the next lines until the
 next tag or block). Everything else is one of these tags, exact spelling, timestamps hh:mm:ss:
 
-  [COLD OPEN a to b]  [CLIP a to b]  [LABEL: Month Year, Place]  [CHARGE: charge, statute]  [SPEAKER: NAME]
+  [COLD OPEN a to b]  [CLIP a to b]  [CLIP n] (clip n of the Step 2 cut list, cuts.txt)  [LABEL: Month Year, Place]  [CHARGE: charge, statute]  [SPEAKER: NAME]
   [KEY]  [SENTENCE: text]  [BROLL: source]  [BLUR a to b: what]  [END]
 
 parse(text) -> (items, errors). check(job, items, ...) -> list of problems (empty = ready to render).
@@ -18,6 +18,7 @@ RANGE = TS + r"\s+to\s+" + TS
 TAGS = [
     ("cold_open", re.compile(r"^\[COLD OPEN\s+" + RANGE + r"\]$")),
     ("clip", re.compile(r"^\[CLIP\s+" + RANGE + r"\]$")),
+    ("clip_n", re.compile(r"^\[CLIP\s+(\d+)\]$")),
     ("label", re.compile(r"^\[LABEL:\s*(.+?)\]$")),
     ("charge", re.compile(r"^\[CHARGE:\s*(.+?)\]$")),
     ("speaker", re.compile(r"^\[SPEAKER:\s*(.+?)\]$")),
@@ -66,6 +67,8 @@ def parse(text):
                 g = t.groups()
                 if kind in ("cold_open", "clip"):
                     it["a"], it["b"] = sec(g[0]), sec(g[1])
+                elif kind == "clip_n":
+                    it["n"] = int(g[0])
                 elif kind == "blur":
                     it["a"], it["b"], it["what"] = sec(g[0]), sec(g[1]), g[2].strip()
                 elif g:
@@ -219,6 +222,26 @@ def check(items, *, variant, pack, source_len=None, segs=None, voice=None, facts
         v = (vc.get("voice_id") or "").strip()
         if v and v in (other_packs.get("voices") or {}):
             P.append(f"voice {v} is also used by {other_packs['voices'][v]}")
+    for x in items:
+        if x["kind"] == "clip_n":
+            P.append(f"line {x['line']}: [CLIP {x['n']}] not matched to the cut list (cuts.txt)")
+    last = None
+    for x in items:                                  # hearing clips in the order they happened (doc rule)
+        if x["kind"] == "clip":
+            if last is not None and x["a"] < last - 0.5:
+                P.append(f"line {x['line']}: clip at {fmt(x['a'])} comes before the earlier clip at {fmt(last)} - "
+                         "clips stay in the order they happened")
+            last = x["a"]
+    lo_w, hi_w = vcfg.get("narration_words", (0, 10 ** 6))
+    nw = sum(len(words(x["text"])) for x in vs)
+    if not test and not (lo_w <= nw <= hi_w):
+        P.append(f"narration is {nw} words - {variant} needs {lo_w:,}-{hi_w:,}")
+    hook = vcfg.get("hook_max_words")
+    if hook and vs and len(words(vs[0]["text"])) > hook:
+        P.append(f"V1 hook is {len(words(vs[0]['text']))} words (max {hook})")
+    mdb = pack["audio"].get("music_under_voice_db")
+    if mdb is not None and not (-26 <= mdb <= -20):
+        P.append(f"pack.json music_under_voice_db {mdb} - music sits 20 to 26 dB under the voice")
     v = (vc.get("voice_id") or "").strip()
     if not test and not v:
         P.append("pack.json voice.voice_id is empty - set the Sovereign Files JSF Labs voice id (jsf_...)")
@@ -285,3 +308,194 @@ def shared_files(pack_dir, others):
                 key = "shared_fonts" if f.suffix.lower() in (".ttf", ".otf", ".woff2") else "shared_files"
                 out[key][f.relative_to(pack_dir).as_posix()] = others["hashes"][h]
     return out
+
+
+# ---------------------------------------------------------------- Step 2 cut list ([CLIP n]) - doc 2026-12-17
+_CUT_COLS = {"clip": ("clip", "#", "no"), "a": ("in",), "b": ("out",), "speaker": ("who", "speak"),
+             "first": ("first",), "last": ("last",), "use": ("use",)}
+_REMOVE = re.compile(r"^\W*(?:remove|cut)?\W*" + RANGE, re.I)
+
+
+def parse_cuts(text):
+    """The Step 2 cut list as Claude gives it (markdown table, or CSV), plus the REMOVE list.
+    -> {"clips": {n: {"a", "b", "speaker", "first", "last", "use"}}, "remove": [(a, b)], "errors": [...]}"""
+    import csv
+    import io
+    clips, remove, errors = {}, [], []
+    lines = [ln.strip() for ln in (text or "").splitlines() if ln.strip()]
+    rows = []
+    for ln in lines:
+        if ln.startswith("|"):
+            cells = [c.strip() for c in ln.strip("|").split("|")]
+            if all(re.fullmatch(r":?-{2,}:?", c) for c in cells if c):
+                continue
+            rows.append(cells)
+        elif ln.count(",") >= 2 and re.search(TS, ln):
+            rows.append(next(csv.reader(io.StringIO(ln))))
+        elif ln.count(",") >= 2 and re.search(r"\bin\b.*\bout\b", ln, re.I):
+            rows.append(next(csv.reader(io.StringIO(ln))))
+    head = None
+    section_remove = False
+    for cells in rows:
+        low = [c.lower() for c in cells]
+        if not any(re.search(TS, c) for c in cells):          # a header row
+            section_remove = "from" in low and "to" in low
+            if section_remove:
+                head = {"a": low.index("from"), "b": low.index("to")}
+                continue
+            head = {}
+            for key, names in _CUT_COLS.items():
+                for i, c in enumerate(low):
+                    if key not in head and any(c == n or c.startswith(n + " ") or (len(n) > 2 and n in c) for n in names):
+                        head[key] = i
+            continue
+        ts_i = [i for i, c in enumerate(cells) if re.fullmatch(r"\s*" + TS + r"\s*", c)]
+        if section_remove:
+            if len(ts_i) >= 2:
+                remove.append((sec(cells[ts_i[0]].strip()), sec(cells[ts_i[1]].strip())))
+            continue
+        h = head or {}
+        try:
+            n = int(re.sub(r"\D", "", cells[h.get("clip", 0)]) or "x")
+        except ValueError:
+            errors.append(f"cut list row without a clip number: {' | '.join(cells)[:80]}")
+            continue
+        ai, bi = h.get("a", ts_i[0] if ts_i else 1), h.get("b", ts_i[1] if len(ts_i) > 1 else 2)
+        try:
+            a, b = sec(cells[ai].strip()), sec(cells[bi].strip())
+        except (ValueError, IndexError):
+            errors.append(f"cut list clip {n}: IN / OUT must be hh:mm:ss")
+            continue
+        get = lambda k: cells[h[k]].strip().strip('"') if k in h and h[k] < len(cells) else ""  # noqa: E731
+        if n in clips:
+            errors.append(f"cut list: clip {n} twice")
+        clips[n] = {"a": a, "b": b, "speaker": get("speaker"), "first": get("first"), "last": get("last"), "use": get("use")}
+    for ln in lines:                                          # "REMOVE 00:12:01 to 00:12:09" lines, outside a table
+        if ln.upper().startswith(("REMOVE", "- REMOVE", "CUT ")) and not ln.startswith("|"):
+            m = _REMOVE.match(ln)
+            if m:
+                remove.append((sec(m.group(1)), sec(m.group(2))))
+    if not clips and (text or "").strip():
+        errors.append("cuts.txt has no clip rows (paste the Step 2 CUT LIST table: clip, IN, OUT, who speaks, ...)")
+    for n, c in sorted(clips.items()):
+        if c["b"] <= c["a"]:
+            errors.append(f"cut list clip {n}: OUT {fmt(c['b'])} is before IN {fmt(c['a'])}")
+    return {"clips": clips, "remove": sorted(set(remove)), "errors": errors}
+
+
+def _speaker_tag(s, speakers):
+    s = (s or "").upper()
+    for name in speakers:
+        if name in s or (name == "JUDGE BOYD" and "JUDGE" in s):
+            return name
+    return None
+
+
+def resolve(items, cuts, *, speakers=(), segs=None):
+    """[CLIP n] -> timed clips from the cut list. The first content item [CLIP n] becomes the cold open. REMOVE stretches
+    inside a clip split it in pieces (the [SENTENCE] moves to the piece where the judge says it). A clip with no
+    [SPEAKER] tag gets the cut list's speaker. -> (items, errors)"""
+    first = next((x for x in items if x["kind"] in CONTENT or x["kind"] == "clip_n"), None)
+    if first is not None and first["kind"] == "clip":          # prompts 3A / 3B open with a timed [CLIP a to b]
+        first["kind"] = "cold_open"
+    if not any(x["kind"] == "clip_n" for x in items):
+        return items, []
+    clips, errors = (cuts or {}).get("clips") or {}, []
+    if not clips:
+        return items, ["the script uses [CLIP n] but cuts.txt (the Step 2 cut list) is missing or empty"]
+    out, first_content = [], True
+    for i, x in enumerate(items):
+        if x["kind"] != "clip_n":
+            if x["kind"] in CONTENT:
+                first_content = False
+            out.append(x)
+            continue
+        c = clips.get(x["n"])
+        if c is None:
+            errors.append(f"line {x['line']}: [CLIP {x['n']}] is not in the cut list")
+            continue
+        if first_content:
+            out.append({"kind": "cold_open", "line": x["line"], "a": c["a"], "b": c["b"], "n": x["n"]})
+            first_content = False
+            continue
+        j = len(out) - 1
+        while j >= 0 and out[j]["kind"] in ("speaker", "key", "sentence", "label", "charge", "blur"):
+            j -= 1
+        if not any(y["kind"] == "speaker" for y in out[j + 1:]):
+            sp = _speaker_tag(c.get("speaker"), speakers)
+            if sp:
+                out.append({"kind": "speaker", "line": x["line"], "text": sp, "auto": True})
+        pieces, a = [], c["a"]
+        for ra, rb in (cuts.get("remove") or []):
+            if c["a"] < ra and rb < c["b"] and ra >= a:
+                if ra - a >= 0.5:
+                    pieces.append((a, ra))
+                a = rb
+        pieces.append((a, c["b"]))
+        if len(pieces) > 1 and segs is not None:
+            k = len(out) - 1
+            while k >= 0 and out[k]["kind"] != "sentence" and out[k]["kind"] in ("speaker", "key", "label", "charge", "blur"):
+                k -= 1
+            if k >= 0 and out[k]["kind"] == "sentence":
+                sent = out[k]
+                hit = next((p for p in range(len(pieces)) if sentence_found(sent["text"], segs, *pieces[p])), 0)
+                if hit:
+                    out.pop(k)
+                    for p, (pa, pb) in enumerate(pieces):
+                        if p == hit:
+                            out.append(sent)
+                        out.append({"kind": "clip", "line": x["line"], "a": pa, "b": pb, "n": x["n"]})
+                    continue
+        for pa, pb in pieces:
+            out.append({"kind": "clip", "line": x["line"], "a": pa, "b": pb, "n": x["n"]})
+    return out, errors
+
+
+# ---------------------------------------------------------------- titles, export name, voice copy - doc 2026-12-17
+BANNED_TITLE = ("walk free", "cocky", "tears", "rips", "insane", "sovereign citizen")
+CAPS_OK = {"DUI", "DWI", "DA", "ID", "US", "USA", "TV", "CPS", "DNA", "II", "III", "AM", "PM", "I", "A", "OK"}
+
+
+def check_title(title, variant):
+    """Step 5 title rules. -> problems (empty = OK)."""
+    t = (title or "").strip()
+    P = []
+    n = len(t)
+    if not (55 <= n <= 80):
+        P.append(f"{n} characters (55-80)")
+    i = t.lower().find("judge boyd")
+    if i < 0 or i + len("judge boyd") > 45:
+        P.append("'Judge Boyd' must be inside the first 45 characters")
+    caps = [w for w in re.findall(r"[A-Za-z']+", t.replace("(Full Story)", "")) if len(w) > 1 and w.isupper()
+            and w not in CAPS_OK]
+    if len(caps) > 1:
+        P.append(f"one word in CAPS at most (found {', '.join(caps)})")
+    low = t.lower()
+    for b in BANNED_TITLE:
+        if re.search(r"\b" + re.escape(b) + r"\b", low):
+            P.append(f"never use '{b}'")
+    fs = t.endswith("(Full Story)")
+    if variant == "full_story" and not fs:
+        P.append("a Full Story title ends with '(Full Story)'")
+    if variant != "full_story" and "(full story)" in low:
+        P.append("'(Full Story)' only on a Full Story")
+    if "(full story)" in low and not fs:
+        P.append("'(Full Story)' goes at the end")
+    return P
+
+
+def export_name(date, variant, defendant):
+    """SF_[YYYY-MM-DD]_[HC or FS]_[defendant last name].mp4"""
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date or ""):
+        raise ValueError(f"date must be YYYY-MM-DD, got {date!r}")
+    last = re.sub(r"[^A-Za-z0-9-]+", "", ((defendant or "").strip().split() or ["Defendant"])[-1]) or "Defendant"
+    return f"SF_{date}_{'FS' if variant == 'full_story' else 'HC'}_{last}.mp4"
+
+
+def narration_words(items):
+    return sum(len(words(x["text"])) for x in items if x["kind"] == "v")
+
+
+def voice_copy(items, date):
+    """Step 4B: only the narration, one block per voice file SF_[date]_V01 ..."""
+    return "\n\n".join(f"SF_{date}_V{x['n']:02d}\n{x['text']}" for x in items if x["kind"] == "v")

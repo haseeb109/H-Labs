@@ -3,6 +3,14 @@
   python tools/sovereign_files.py new  <job folder>                      make the empty job folder
   python tools/sovereign_files.py check <job folder> --variant full_story   pre-render checks only
   python tools/sovereign_files.py render <job folder> --variant hearing_cut [--thumb 01:02:03] [--confirm-tts]
+         --date 2026-12-18 --defendant "John Smith"   -> SF_2026-12-18_HC_Smith.mp4 (doc export name)
+  python tools/sovereign_files.py title "Judge Boyd ..." --variant full_story   Step 5 title rules
+  python tools/sovereign_files.py voicecopy <job folder> --date 2026-12-18       Step 4B: narration only, SF_[date]_V01 ...
+  python tools/sovereign_files.py prompt                                          prints the master prompt (paste in Claude)
+
+Flow (doc "Sovereign Files: stream to final video", 2026-12-17): the master prompt gives Step 1 case list, Step 2 cut list
+(-> cuts.txt), Step 3 fact sheet (-> facts.txt, Full Story only), Step 4 script with [CLIP n] (-> script.txt), Step 5 titles
+(-> titles.txt), Step 6 description, Step 7 handoff. The script's [CLIP n] reads IN / OUT from cuts.txt.
 
 The checks always run first; a render stops with the list of problems when one fails (doc section 6).
 --test60 renders only the first 60 s (the pre-merge test render; runtime and facts checks are skipped).
@@ -25,9 +33,11 @@ import sf_script as S  # noqa: E402
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Sovereign Files v11 style pack")
-    ap.add_argument("cmd", choices=["new", "check", "render", "voices"])
+    ap.add_argument("cmd", choices=["new", "check", "render", "voices", "title", "voicecopy", "prompt"])
     ap.add_argument("job", nargs="?", default="")
-    ap.add_argument("--variant", choices=["full_story", "hearing_cut"], default="full_story")
+    ap.add_argument("--variant", choices=["full_story", "hearing_cut", "fs", "hc", "FS", "HC"], default="full_story")
+    ap.add_argument("--date", default=None, help="publish date YYYY-MM-DD (export + voice file names; default today)")
+    ap.add_argument("--defendant", default=None, help="defendant name (export name uses the last name)")
     ap.add_argument("--test60", action="store_true", help="render only the first 60 s (pre-merge test)")
     ap.add_argument("--voice-provider", default=None, help="default: jsflabs with the Sovereign Files voice")
     ap.add_argument("--confirm-tts", action="store_true", help="Sardar confirmed a voice run over 5,000 characters")
@@ -38,6 +48,14 @@ def main(argv=None):
     ap.add_argument("--gender", default=None)
     ap.add_argument("--csv", default=None, help="voices: CSV file to write (default jsflabs_voices.csv)")
     a = ap.parse_args(argv)
+    a.variant = {"fs": "full_story", "hc": "hearing_cut"}.get(a.variant.lower(), a.variant)
+    if a.cmd == "prompt":
+        print((PACK / "prompts" / "P0_master_prompt.md").read_text(encoding="utf-8"))
+        return 0
+    if a.cmd == "title":
+        probs = S.check_title(a.job, a.variant)
+        print(f"{len(a.job.strip())} characters: " + ("OK" if not probs else "; ".join(probs)))
+        return 1 if probs else 0
     if a.cmd == "voices":
         import sf_voice
         q = {k: v for k, v in (("search", a.search), ("language", a.language), ("gender", a.gender)) if v}
@@ -69,12 +87,16 @@ def main(argv=None):
     if a.cmd == "new":
         for d in ("source", "voice", "broll"):
             (job / d).mkdir(parents=True, exist_ok=True)
-        for f in ("script.txt", "facts.txt"):
+        for f in ("script.txt", "facts.txt", "cuts.txt", "titles.txt"):
             (job / f).touch()
-        print(f"job folder ready: {job}  (put the hearing video + transcript in source/, the script in script.txt)")
+        print(f"job folder ready: {job}  (hearing video + transcript in source/, Step 2 cut list in cuts.txt, Step 3 fact sheet "
+              f"in facts.txt, Step 4 script in script.txt, Step 5 titles in titles.txt)")
         return 0
     j = R.Job(job, PACK, a.variant, preset=a.preset, test60=a.test60, voice_provider=a.voice_provider,
-              confirmed_tts=a.confirm_tts, thumb=a.thumb)
+              confirmed_tts=a.confirm_tts, thumb=a.thumb, date=a.date, defendant=a.defendant)
+    if a.cmd == "voicecopy":
+        print(S.voice_copy(j.items, j.date))
+        return 0
     others = S.other_packs(ROOT, PACK.name)
     others.update(S.shared_files(PACK, others))
     if a.cmd == "render":

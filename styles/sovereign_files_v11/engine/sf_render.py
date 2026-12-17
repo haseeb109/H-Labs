@@ -63,7 +63,7 @@ def _wrap(text, n):
 
 class Job:
     def __init__(self, job_dir, pack_dir, variant, *, preset="medium", ui=print, test60=False, voice_provider=None,
-                 confirmed_tts=False, thumb=None):
+                 confirmed_tts=False, thumb=None, date=None, defendant=None):
         self.job = Path(job_dir)
         self.pdir = Path(pack_dir)
         self.pack = json.loads((self.pdir / "pack.json").read_text(encoding="utf-8"))
@@ -105,6 +105,17 @@ class Job:
         if not txt:
             self.parse_errors.append("script.txt missing in the job folder")
         self.facts = (self.job / "facts.txt").read_text(encoding="utf-8") if (self.job / "facts.txt").exists() else ""
+        # Step 2 cut list: the script says [CLIP n], cuts.txt has clip n's IN / OUT (doc 2026-12-17)
+        ct = (self.job / "cuts.txt").read_text(encoding="utf-8") if (self.job / "cuts.txt").exists() else ""
+        self.cuts = S.parse_cuts(ct)
+        if any(x["kind"] == "clip_n" for x in self.items):
+            self.parse_errors += self.cuts["errors"]
+        self.items, errs = S.resolve(self.items, self.cuts, speakers=self.pack["speakers"], segs=self.segs)
+        self.parse_errors += errs
+        self.date = date or __import__("datetime").date.today().isoformat()
+        self.defendant = defendant or ""
+        tt = (self.job / "titles.txt").read_text(encoding="utf-8") if (self.job / "titles.txt").exists() else ""
+        self.titles = [ln.strip() for ln in tt.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
 
     # ------------------------------------------------------------------ inputs
     def _source(self):
@@ -138,7 +149,7 @@ class Job:
         for x in self.items:
             if x["kind"] != "v":
                 continue
-            for name in (f"V{x['n']:02d}", f"V{x['n']}"):
+            for name in (f"SF_{self.date}_V{x['n']:02d}", f"V{x['n']:02d}", f"V{x['n']}"):
                 f = next((self.job / "voice" / (name + e) for e in AUDIO_EXT if (self.job / "voice" / (name + e)).exists()), None)
                 if f:
                     out[x["n"]] = f
@@ -162,7 +173,7 @@ class Job:
         (self.job / "voice").mkdir(exist_ok=True)
         self.ui(f"voice: {len(todo)} block(s), {chars} characters, provider {prov}")
         for x in todo:
-            out = self.job / "voice" / f"V{x['n']:02d}.wav"
+            out = self.job / "voice" / f"SF_{self.date}_V{x['n']:02d}.wav"
             if prov == "espeak":                        # cloud test renders only (no JSF Labs key there)
                 run(["espeak-ng", "-v", "en-us", "-s", "165", "-w", self.work / "es.wav", x["text"]])
                 run(["ffmpeg", "-y", "-i", self.work / "es.wav", "-ar", "48000", "-ac", "2", out])
@@ -183,6 +194,9 @@ class Job:
             P.append("no hearing video in source/")
         if self.segs is None:
             P.append("no transcript: put the hearing's .json / .vtt / .srt in source/ (needed for captions and the checks)")
+        for t in self.titles:
+            for p in S.check_title(t, self.variant):
+                P.append(f"title '{t[:50]}': {p}")
         P += S.check(self.items, variant=self.variant, pack=self.pack, source_len=self.source_len, segs=self.segs,
                      voice=voice, facts=self.facts, other_packs=others, test=self.test60)
         if not self.test60:
@@ -497,7 +511,7 @@ class Job:
             elif kind == "end":
                 png = self.gfx.end_screen("end.png")
                 add(self.seg_still(png, self.v["end_screen_s"], stem, music=bool(self.music)), title="End")
-        name = out_name or f"SF_{self.job.name}.mp4"
+        name = out_name or S.export_name(self.date, self.variant, self.defendant or self.job.name)
         final = self.job / name
         self._join(parts, final, cut=60.0 if self.test60 else None)
         chap = "\n".join(f"{int(t // 60)}:{int(t % 60):02d} {title}" for t, title in chapters if not self.test60 or t < 60)

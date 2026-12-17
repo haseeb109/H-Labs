@@ -3191,6 +3191,36 @@ def t87_sovereign_files_pack():
         errs = " | ".join(S.check(S.parse(good)[0], variant="full_story", pack=pack, source_len=900, segs=segs, voice=voice,
                                   facts="March 2024 Houston", other_packs={"colors": set(), "hashes": {}, "voices": {}}))
         assert "voice_id" in errs, errs
+    # doc 2026-12-17: Step 2 cut list -> [CLIP n]; REMOVE splits a clip; title rules; export name; word band
+    cuts = S.parse_cuts("| Clip | IN | OUT | Who speaks | Use |\n|---|---|---|---|---|\n"
+                        "| 1 | 00:05:41 | 00:06:06 | Judge Boyd | cold open |\n| 2 | 00:07:00 | 00:07:40 | Defendant | setup |\n"
+                        "\nC. REMOVE list\n| From | To | Why |\n|---|---|---|\n| 00:07:05 | 00:07:12 | dead air |\n")
+    assert not cuts["errors"] and cuts["clips"][2]["a"] == 420 and cuts["remove"] == [(425.0, 432.0)], cuts
+    it, e = S.parse("[CLIP 1]\nV1 He came to court hoping for one more chance.\n[KEY]\n[SENTENCE: six years deferred "
+                    "adjudication]\n[CLIP 2]\n[END]\n")
+    r, e2 = S.resolve(it, cuts, speakers=pack["speakers"], segs=segs)
+    kinds = [x["kind"] for x in r]
+    assert not e and not e2 and kinds[0] == "cold_open" and kinds.count("clip") == 2, (kinds, e, e2)
+    assert any(x["kind"] == "speaker" and x["text"] == "DEFENDANT" for x in r)
+    assert [(x["a"], x["b"]) for x in r if x["kind"] == "clip"] == [(420.0, 425.0), (432.0, 460.0)]
+    assert "not in the cut list" in " ".join(S.resolve(S.parse("[CLIP 1]\n[CLIP 9]\n")[0], cuts)[1])
+    assert S.resolve(S.parse("[CLIP 1]\n")[0], {"clips": {}})[1]
+    late = S.parse("[COLD OPEN 00:05:41 to 00:06:06]\nV1 a\n[CLIP 00:07:20 to 00:07:30]\n[CLIP 00:06:10 to 00:06:20]\n[END]\n")[0]
+    errs = " | ".join(S.check(late, variant="hearing_cut", pack=pack, test=False))
+    assert "order they happened" in errs and "narration is" in errs, errs
+    assert S.check_title("Judge Boyd Gives Marcus Hill 20 YEARS After He Lied About the Drug Test", "hearing_cut") == []
+    bad = " | ".join(S.check_title("He Thought He Could Walk Free But Judge Boyd SAID NO In The Court (Full Story)",
+                                   "hearing_cut"))
+    assert "walk free" in bad and "CAPS" in bad and "only on a Full Story" in bad and "first 45" not in bad, bad
+    assert "ends with" in " ".join(S.check_title("Judge Boyd Gives Marcus Hill 20 YEARS After He Lied About the Test",
+                                                 "full_story"))
+    assert S.export_name("2026-12-18", "hearing_cut", "John Smith") == "SF_2026-12-18_HC_Smith.mp4"
+    assert S.export_name("2026-12-18", "full_story", "") == "SF_2026-12-18_FS_Defendant.mp4"
+    assert -26 <= pack["audio"]["music_under_voice_db"] <= -20 and pack["variants"]["hearing_cut"]["music"] == "narration"
+    for k in ("master", "P1", "P2", "P3A", "P3B", "P4", "P5", "guidelines"):
+        assert (d / pack["prompts"][k]).exists(), k
+    master = (d / pack["prompts"]["master"]).read_text(encoding="utf-8")
+    assert "[CLIP n]" in master and "STEP 7" in master and "ai33" not in master
 
 
 def t88_jsflabs_voice():

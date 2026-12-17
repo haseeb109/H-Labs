@@ -3,8 +3,17 @@
   "name": "Sovereign Files v11",
   "channel_url": "https://www.youtube.com/channel/UCkte7-riWtkh9O0F2jRoztw",
   "note": "Script-driven pack: a job folder (source hearing + tagged script + voice) goes in, a finished video comes out. Not a stream style (no style.json on purpose), so it never shows up in the stream style list. Run it with tools/sovereign_files.py.",
-  "canvas": {"width": 1920, "height": 1080, "fps": 30},
-  "palette": {"navy": "#0F1B2D", "gold": "#D1A93A", "white": "#FFFFFF", "red": "#C8102E"},
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "fps": 30
+  },
+  "palette": {
+    "navy": "#0F1B2D",
+    "gold": "#D1A93A",
+    "white": "#FFFFFF",
+    "red": "#C8102E"
+  },
   "fonts": {
     "label": "assets/fonts/BarlowCondensed-Bold.ttf",
     "label_name": "Barlow Condensed",
@@ -19,7 +28,10 @@
     "speed": 1.0,
     "key_file": "~/.config/umf/jsflabs.env (JSFLABS_API_KEY=jsf_...)",
     "max_seconds": 18.0,
-    "target_seconds": [15.0, 18.0],
+    "target_seconds": [
+      15.0,
+      18.0
+    ],
     "max_words": 45,
     "confirm_chars": 5000
   },
@@ -32,8 +44,14 @@
     "key_zoom": 1.15,
     "key_zoom_s": 1.0,
     "sentence_freeze_s": 1.0,
-    "still_every_s": [6.0, 8.0],
-    "still_push": [1.0, 1.08],
+    "still_every_s": [
+      6.0,
+      8.0
+    ],
+    "still_push": [
+      1.0,
+      1.08
+    ],
     "crossfade_frames": 8
   },
   "audio": {
@@ -44,21 +62,146 @@
     "whoosh_db": -16,
     "hit_db": -10
   },
-  "captions": {"lines_max": 2, "chars_per_line": 42, "size": 54, "outline": 4, "margin_v": 70},
-  "variants": {
-    "full_story": {"cold_open_s": [20, 30], "runtime_min": [35, 45], "end_screen_s": 15, "chapter_cards": true,
-                   "music": "narration", "narration_words": [2000, 3000]},
-    "hearing_cut": {"cold_open_s": [10, 20], "runtime_min": [8, 12], "end_screen_s": 10, "chapter_cards": false,
-                    "music": "setup", "narration_words": [300, 600]}
+  "captions": {
+    "lines_max": 2,
+    "chars_per_line": 42,
+    "size": 54,
+    "outline": 4,
+    "margin_v": 70
   },
-  "speakers": ["JUDGE BOYD", "DEFENDANT", "PROSECUTOR", "DEFENSE", "FAMILY", "VICTIM"],
+  "variants": {
+    "full_story": {
+      "cold_open_s": [
+        20,
+        30
+      ],
+      "runtime_min": [
+        35,
+        45
+      ],
+      "end_screen_s": 15,
+      "chapter_cards": true,
+      "music": "narration",
+      "narration_words": [
+        2000,
+        3000
+      ]
+    },
+    "hearing_cut": {
+      "cold_open_s": [
+        10,
+        20
+      ],
+      "runtime_min": [
+        8,
+        12
+      ],
+      "end_screen_s": 10,
+      "chapter_cards": false,
+      "music": "narration",
+      "narration_words": [
+        300,
+        600
+      ],
+      "hook_max_words": 25
+    }
+  },
+  "speakers": [
+    "JUDGE BOYD",
+    "DEFENDANT",
+    "PROSECUTOR",
+    "DEFENSE",
+    "FAMILY",
+    "VICTIM"
+  ],
   "prompts": {
-    "H1": "prompts/H1_case_finder.md",
-    "H2": "prompts/H2_research_clip_list.md",
-    "H3": "prompts/H3_full_story_script.md",
-    "H4": "prompts/H4_hearing_cut_script.md",
-    "H7": "prompts/H7_titles.md",
-    "H8": "prompts/H8_thumbnail_brief.md",
-    "H9": "prompts/H9_description_tags.md"
+    "master": "prompts/P0_master_prompt.md",
+    "P1": "prompts/P1_case_finder.md",
+    "P2": "prompts/P2_fact_sheet.md",
+    "P3A": "prompts/P3A_hearing_cut_script.md",
+    "P3B": "prompts/P3B_full_story_script.md",
+    "P4": "prompts/P4_titles_thumbnail.md",
+    "P5": "prompts/P5_description_tags.md",
+    "guidelines": "prompts/GUIDELINES.md"
+  },
+  "rules": {
+    "cases_per_video": 1,
+    "cases_per_week": {
+      "full_story": 4,
+      "hearing_cut": 3
+    },
+    "sf_cases_per_stream_max": 2,
+    "same_case_again": "never on Sovereign Files; other channels only after 14 days",
+    "categories": {
+      "C1": [
+        "Liar caught",
+        0.3
+      ],
+      "C2": [
+        "Huge sentence",
+        0.25
+      ],
+      "C3": [
+        "Begged for mercy",
+        0.15
+      ],
+      "C4": [
+        "Evidence on video",
+        0.1
+      ],
+      "C5": [
+        "Redemption",
+        0.1
+      ],
+      "C6": [
+        "Argues the law (max 1 a week)",
+        0.1
+      ]
+    },
+    "reject": [
+      "minor defendant",
+      "child victim's details",
+      "no decision",
+      "under 3 minutes of usable hearing",
+      "private details that cannot be blurred"
+    ],
+    "title": {
+      "judge_boyd_within": 45,
+      "chars": [
+        55,
+        80
+      ],
+      "caps_words_max": 1,
+      "full_story_suffix": "(Full Story)",
+      "banned": [
+        "Walk Free",
+        "Cocky",
+        "TEARS",
+        "RIPS",
+        "INSANE",
+        "Sovereign Citizen"
+      ]
+    },
+    "blur": [
+      "minors",
+      "non-public victims",
+      "addresses",
+      "phone numbers",
+      "number plates"
+    ],
+    "export_name": "SF_[YYYY-MM-DD]_[HC or FS]_[defendant last name].mp4",
+    "voice_file": "SF_[date]_V01",
+    "qc": [
+      "case locked in the master sheet, not used on our channels in the last 14 days",
+      "one case only, runtime inside its band",
+      "title follows prompt 4 and its promise happens in the video",
+      "every narrated fact is in the transcript or the fact sheet",
+      "cold open starts on speech",
+      "sentence text matches the judge",
+      "captions on all courtroom clips",
+      "blur done, mix about -14 LUFS",
+      "not the same category as yesterday's video",
+      "scheduled at the channel's fixed hour"
+    ]
   }
 }
