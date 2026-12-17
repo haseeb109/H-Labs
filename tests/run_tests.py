@@ -3310,7 +3310,8 @@ def t91_autopilot_download_categories():
                                       "score": 8, "minutes": 20, "in": "0:01:00", "out": "0:21:00", "link": ""}]})
         cfg = {"streams_folder": str(tmp / "streams"),
                "autopilot": {"enabled": True, "channel": "https://www.youtube.com/@court", "check_last": 2, "backfill_per_run": 2,
-                             "download": True, "download_per_run": 2, "min_free_gb": 1, "keep_going": True, "keep_going_minutes": 20}}
+                             "download": True, "download_per_run": 2, "min_free_gb": 1, "keep_going": True, "keep_going_minutes": 20,
+                             "make_videos": True}}
         with mock.patch.object(L, "channel_streams", fake_list), mock.patch.object(A, "download_stream", fake_dl), \
                 mock.patch.object(L, "index_stream", fake_index), mock.patch.object(A, "backlog", lambda c, ch=None: [
                     {"id": f["id"], "url": f["url"], "why": "channel"} for f in ch or [] if f["id"] not in A._in_library()]), \
@@ -3332,6 +3333,10 @@ def t91_autopilot_download_categories():
             r2 = A.run(cfg, add_job=lambda u, st, m, o: added.append(st), ui=lambda *a: None)
             assert not added and r2["backfilled"] == 2 and "plan" in r2 and not r2["queued"], r2
             assert calls["list"] == n_list + 1, calls["list"]               # only the newest check_last, the list is cached
+            # make videos off (the default): a full run finds cases and plans, but claims / queues nothing
+            off = dict(cfg, autopilot={k: v for k, v in cfg["autopilot"].items() if k != "make_videos"})
+            r4 = A.run(off, add_job=lambda u, st, m, o: added.append(st), ui=lambda *a: None, force_route=True)
+            assert not added and not r4["queued"] and r4["plan"] and A.DEFAULTS["make_videos"] is False, r4["queued"]
             # the drive is full: downloads wait, indexing goes on
         with mock.patch.object(L, "channel_streams", fake_list), mock.patch.object(A, "download_stream", fake_dl), \
                 mock.patch.object(L, "index_stream", fake_index), mock.patch.object(A, "free_gb", lambda p: 3.0):
@@ -3516,12 +3521,12 @@ def t85_channel_lanes_autopilot_record():
         L.save_stream({"id": "abcdefghijk", "url": "https://www.youtube.com/watch?v=abcdefghijk", "title": "T", "date": "20261210",
                        "cases": [dict(r, claim=None) for r in rows if r["id"] != "v_7"]})
         added = []
-        res = A.run({"autopilot": {"channel": "", "backfill_per_run": 0}}, add_job=lambda u, st, m, o: added.append((st, m, o)), ui=lambda *a: None)
+        res = A.run({"autopilot": {"channel": "", "backfill_per_run": 0, "make_videos": True}}, add_job=lambda u, st, m, o: added.append((st, m, o)), ui=lambda *a: None)
         assert not res["errors"] or all("record copy" in e for e in res["errors"]), res["errors"]
         assert len(added) == 5 and all(m == "asis" and o["section"] == "0:01:00-0:21:00" and o["autopilot"] for _, m, o in added)
         _, claims = L.load_all()
         assert len(claims) == 5 and {c["style"] for c in claims.values()} == {st for st, _, _ in added}
-        again = A.run({"autopilot": {"channel": "", "backfill_per_run": 0}}, add_job=lambda *a: added.append(a), ui=lambda *a: None)
+        again = A.run({"autopilot": {"channel": "", "backfill_per_run": 0, "make_videos": True}}, add_job=lambda *a: added.append(a), ui=lambda *a: None)
         assert not {q["case"] for q in again["queued"]} & set(claims)              # a claimed case is never queued again
         rec = Path(res["record"])
         with zipfile.ZipFile(rec) as z:

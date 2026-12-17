@@ -442,7 +442,7 @@ function autopilotCard() {
   };
   const left = I.left ?? L.left, dl = I.left_to_download ?? L.left_to_download;
   return `<section class="card"><b>Autopilot <span class="chip ${s.enabled ? "ok" : ""}">${s.enabled ? "ON" : "OFF"}</span>${a.busy ? ' <span class="chip">running now...</span>' : ""}</b>
-    <span class="small muted">Every ${s.every_hours} h: new livestreams of the court channel are ${s.download ? "downloaded and " : ""}indexed, old streams of the whole channel are ${s.download ? "downloaded and " : ""}indexed a few at a time${s.keep_going ? " (and between the full runs every " + s.keep_going_minutes + " min until the channel is done)" : ""}, then every channel gets the best free cases of ITS categories - claimed, so no case is made twice - and the Excel record + category libraries are updated.</span>
+    <span class="small muted">Every ${s.every_hours} h: new livestreams of the court channel are ${s.download ? "downloaded and " : ""}indexed, old streams of the whole channel are ${s.download ? "downloaded and " : ""}indexed a few at a time${s.keep_going ? " (and between the full runs every " + s.keep_going_minutes + " min until the channel is done)" : ""}, ${s.make_videos ? "then every channel gets the best free cases of ITS categories - claimed, so no case is made twice - and" : "<b>no videos are made</b> (cases only) -"} the Excel record + category libraries are updated.</span>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
       <label class="small">Court channel link<input type="text" id="apch" value="${esc(s.channel)}" placeholder="https://www.youtube.com/@..." style="width:100%"></label>
       <label class="small">Streams folder (downloads go here)<input type="text" id="apfolder" value="${esc(a.streams_folder || "")}" placeholder="${esc(a.default_folder || "H:\\Judge Boyd Live Streams")}" style="width:100%"></label>
@@ -452,6 +452,7 @@ function autopilotCard() {
       <label class="small"><input type="checkbox" id="apdl" ${s.download ? "checked" : ""}> Download whole streams (new + old)</label>
       <label class="small">Streams downloaded per run<input id="apdlper" type="number" min="0" max="50" value="${s.download_per_run}" style="width:100%"></label>
       <label class="small">Stop downloading below (GB free)<input id="apgb" type="number" min="5" max="5000" value="${s.min_free_gb}" style="width:100%"></label>
+      <label class="small"><input type="checkbox" id="apvid" ${s.make_videos ? "checked" : ""}> Make videos from the cases (queue edits) - off = only find cases</label>
       <label class="small"><input type="checkbox" id="apkeep" ${s.keep_going ? "checked" : ""}> Keep going between runs until the whole channel is done</label>
       <label class="small">Keep-going run every (minutes)<input id="apkeepmin" type="number" min="5" max="1440" value="${s.keep_going_minutes}" style="width:100%"></label>
     </div>
@@ -487,7 +488,7 @@ async function apSave(enabled) {
   const r = await api("/api/autopilot", { enabled, channel: $("apch").value.trim(), streams_folder: $("apfolder").value.trim(),
     every_hours: $("aphours").value, backfill_per_run: $("apback").value, max_waiting: $("apwait").value,
     download: $("apdl").checked, download_per_run: $("apdlper").value, min_free_gb: $("apgb").value,
-    keep_going: $("apkeep").checked, keep_going_minutes: $("apkeepmin").value });
+    keep_going: $("apkeep").checked, keep_going_minutes: $("apkeepmin").value, make_videos: $("apvid").checked });
   if (r.error) { toast(r.error); return; }
   toast(enabled ? "Autopilot is on" : "Saved"); CL.ap = await api("/api/autopilot"); renderCases();
 }

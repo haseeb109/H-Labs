@@ -762,7 +762,7 @@ def autopilot_set(d):
                       ("download_per_run", 0, 50), ("min_free_gb", 5, 5000), ("keep_going_minutes", 5, 1440)):
         if k in d:
             ap[k] = max(lo, min(hi, int(float(d[k]))))
-    for k in ("download", "keep_going"):
+    for k in ("download", "keep_going", "make_videos"):
         if k in d:
             ap[k] = bool(d[k])
     local["autopilot"] = ap

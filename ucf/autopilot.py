@@ -12,7 +12,9 @@ One run (Studio does it every N hours when it is switched on, or "Run now"; tool
 Settings: config.local.json "autopilot" (Studio > Case library > Autopilot writes them):
   {"enabled": false, "channel": "https://www.youtube.com/@...", "every_hours": 6, "check_last": 5,
    "backfill_per_run": 8, "max_waiting": 6, "download": false, "download_per_run": 2, "min_free_gb": 60,
-   "keep_going": true, "keep_going_minutes": 20}
+   "keep_going": true, "keep_going_minutes": 20, "make_videos": false}
+  make_videos false (the default): the autopilot only downloads, indexes and keeps the category libraries - it claims
+  and queues nothing; the plan still shows which free case each channel would get.
 
 2026-12-17 (owner: "channel ke sarri videos download kra ur sath sath index chalti rahai ... daily new streams bi"):
   - download on: every new stream and, a few per run, the OLD streams of the channel (newest first, going back) are
@@ -34,7 +36,8 @@ ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / "state" / "autopilot.json"
 DEFAULTS = {"enabled": False, "channel": "https://www.youtube.com/channel/UCiBt-ijBAoKLiWNwOYogbAQ",   # Judge Stephanie Boyd
             "every_hours": 6, "check_last": 5, "backfill_per_run": 8, "max_waiting": 6,
-            "download": False, "download_per_run": 2, "min_free_gb": 60, "keep_going": True, "keep_going_minutes": 20}
+            "download": False, "download_per_run": 2, "min_free_gb": 60, "keep_going": True, "keep_going_minutes": 20,
+            "make_videos": False}       # 2026-12-17 owner: "abhi autopilot pr video edit nah hoo just cases nikalna ha"
 LIST_EVERY_H = 24                     # the whole channel list is read again once a day
 
 
@@ -243,7 +246,9 @@ def run(cfg, add_job=None, waiting=0, ui=print, plan_only=False, force_route=Fal
     out["plan"] = [{"case": r["id"], "channel": lanes[sid]["name"], "style": sid, "category": r.get("category"),
                     "hearing": r.get("hearing", ""), "score": r.get("score"), "name": r.get("name"), "link": r.get("link")}
                    for r, sid in plan]
-    if add_job and not plan_only:
+    if add_job and not plan_only and not s.get("make_videos"):
+        ui("make videos is off - cases are only found and listed (the plan shows what each channel would get)")
+    if add_job and not plan_only and s.get("make_videos"):
         from .access import pc_name
         for r, sid in plan:
             if room <= 0:
