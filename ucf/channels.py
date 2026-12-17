@@ -13,6 +13,13 @@ No "cases" block / "enabled": false -> the autopilot never picks cases for that 
 route() picks, for each channel, the best free cases of ITS lane: higher score first, then the newest stream. A case that fits
 several channels goes to the one whose lane lists its category / hearing first, then to the channel with fewer cases so far.
 record() writes the Excel record: which case went to which channel, counts per category x channel.
+
+2026-12-17 (owner: "kal ko hum channels ki just category change kra ur videos bana start ho jaii"): a channel's lane can be
+changed on THIS PC without touching style.json - config.local.json "lanes": {style_id: {"categories": [...],
+"hearings": [...], "per_cycle": 1, "enabled": true}} (Studio > Case library > Autopilot > channel row > Change). A style
+with no "cases" block gets a lane this way too. category_libraries() keeps every category's free cases ready (best first):
+state/library/categories/<category>.json + "H Labs category libraries.xlsx" - change a channel's category and the next
+autopilot run takes its cases from that library.
 """
 import json
 import time
@@ -22,16 +29,33 @@ ROOT = Path(__file__).resolve().parent.parent
 SKIP_HEARINGS = {"Status / setting"}        # a reset / setting is never a video unless a lane asks for it by name
 
 
-def profiles():
-    """{style_id: lane} for every style whose style.json has an enabled "cases" block."""
+LANE_KEYS = ("categories", "hearings", "per_cycle", "enabled", "min_score")
+
+
+def overrides():
+    """This PC's lane changes: config.local.json "lanes" ({} when none)."""
+    try:
+        d = json.loads((ROOT / "config.local.json").read_text(encoding="utf-8-sig")).get("lanes") or {}
+        return {k: v for k, v in d.items() if isinstance(v, dict)}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def profiles(local=None):
+    """{style_id: lane} for every style whose style.json has an enabled "cases" block, with this PC's "lanes" changes."""
     out = {}
+    local = overrides() if local is None else local
     for f in sorted((ROOT / "styles").glob("*/style.json")):
         try:
             s = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         c = s.get("cases")
-        if not isinstance(c, dict) or c.get("enabled") is False:
+        c = dict(c) if isinstance(c, dict) else ({} if f.parent.name in local else None)
+        if c is None:
+            continue
+        c.update({k: v for k, v in (local.get(f.parent.name) or {}).items() if k in LANE_KEYS})
+        if c.get("enabled") is False or (not c.get("categories") and not c.get("hearings")):
             continue
         out[f.parent.name] = {"name": s.get("name", f.parent.name), "categories": list(c.get("categories") or ["*"]),
                               "hearings": list(c.get("hearings") or ["*"]), "min_score": float(c.get("min_score", 5)),
@@ -167,3 +191,36 @@ def record(streams, claims, path=None, lanes=None):
           for s in streams]),
     ])
     return path
+
+
+def category_libraries(streams, claims, folder=None):
+    """Every library category's FREE cases, best first (score, then the newest stream): one JSON a category in
+    state/library/categories/ + one Excel file with a sheet a category. -> {category: free cases}"""
+    from . import xlsx
+    from .library import CATEGORIES, LOCAL
+    folder = Path(folder or LOCAL / "categories")
+    folder.mkdir(parents=True, exist_ok=True)
+    rows = {c: [] for c in CATEGORIES}
+    for s in streams:
+        for c in s.get("cases", []):
+            if claims.get(c.get("id")) or c.get("category") not in rows:
+                continue
+            rows[c["category"]].append(dict(c, stream=s.get("id", ""), title=s.get("title", ""), date=s.get("date", ""),
+                                            url=s.get("url", "")))
+    sheets, counts = [], {}
+    for cat, lst in rows.items():
+        lst.sort(key=lambda r: str(r.get("date") or ""), reverse=True)
+        lst.sort(key=lambda r: -float(r.get("score") or 0))
+        counts[cat] = len(lst)
+        safe = cat.replace("&", "and").replace("/", "-")
+        (folder / f"{safe}.json").write_text(json.dumps({"category": cat, "updated": time.strftime("%Y-%m-%d %H:%M"),
+                                                         "cases": lst}, indent=1, ensure_ascii=False), encoding="utf-8")
+        sheets.append((safe[:31], ["Score", "Defendant", "Charge", "Hearing", "Minutes", "Stream date", "In", "Out", "Story",
+                                   "Case id", "Link"],
+                       [[r.get("score", ""), r.get("name", ""), r.get("charge", ""), r.get("hearing", ""), r.get("minutes", ""),
+                         r.get("date", ""), r.get("in", ""), r.get("out", ""), r.get("story", ""), r.get("id", ""),
+                         r.get("link", "")] for r in lst]))
+    sheets.insert(0, (f"Free cases {time.strftime('%Y-%m-%d')}", ["Category", "Free cases", "Score 7+"],
+                      [[c, counts[c], sum(1 for r in rows[c] if float(r.get("score") or 0) >= 7)] for c in rows]))
+    xlsx.write(folder / "H Labs category libraries.xlsx", sheets)
+    return counts

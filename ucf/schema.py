@@ -25,6 +25,8 @@ EXTRA_CONFIG_KEYS = {
     "pack", "v11", "export_width", "export_height", "net_wait_minutes",
     # case autopilot (ucf/autopilot.py, 2026-12-14)
     "autopilot", "streams_folder",
+    # channel lanes changed on this PC (ucf/channels.py, 2026-12-17)
+    "lanes",
 }
 KNOWN_CONFIG_KEYS = frozenset(DEFAULTS) | EXTRA_CONFIG_KEYS
 

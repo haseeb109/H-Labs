@@ -417,29 +417,77 @@ async function loadCases() {
 }
 function autopilotCard() {
   const a = CL.ap; if (!a || !a.settings) return "";
-  const s = a.settings, L = a.last || {};
+  const s = a.settings, L = a.last || {}, I = a.last_index || {};
+  const lanes = a.all_lanes || [];
+  const ed = CL.laneEdit;
+  const laneRow = (l) => {
+    if (ed && ed.id === l.id) {
+      return `<tr><td><b>${esc(l.name)}</b></td><td colspan="3">
+        <div class="small muted">Categories (from the category libraries):</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 8px">${["*"].concat(a.categories || []).map((c) =>
+          `<label class="small"><input type="checkbox" class="lanecat" value="${esc(c)}" ${l.categories.includes(c) ? "checked" : ""}> ${c === "*" ? "Any category" : esc(c)}</label>`).join("")}</div>
+        <div class="small muted">Hearings:</div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 8px">${["*"].concat(a.hearings || []).map((h) =>
+          `<label class="small"><input type="checkbox" class="lanehear" value="${esc(h)}" ${l.hearings.includes(h) ? "checked" : ""}> ${h === "*" ? "Any hearing" : esc(h)}</label>`).join("")}</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+          <label class="small">Cases per run <input type="number" id="laneper" min="0" max="10" value="${l.per_cycle}" style="width:70px"></label>
+          <label class="small"><input type="checkbox" id="laneon" ${l.on || !l.changed ? "checked" : ""}> Autopilot makes videos for this channel</label>
+          <button class="btn primary" onclick="laneSave('${esc(l.id)}')">Save</button>
+          ${l.changed ? `<button class="btn" onclick="laneSave('${esc(l.id)}', true)">Back to the style's own</button>` : ""}
+          <button class="btn" onclick="CL.laneEdit=null;renderCases()">Cancel</button></div></td></tr>`;
+    }
+    return `<tr><td><b>${esc(l.name)}</b>${l.changed ? ' <span class="chip">changed on this PC</span>' : ""}<div class="small muted">${esc(l.lane)}</div></td>
+      <td>${l.on ? esc(l.categories.map((c) => c === "*" ? "Any category" : c).join(", ") || "-") : '<span class="muted">off</span>'}</td><td class="small">${esc(l.hearings.map((h) => h === "*" ? "Any hearing" : h).join(", "))}</td>
+      <td>${l.on ? l.per_cycle : 0} <button class="btn" style="margin-left:8px" onclick="CL.laneEdit={id:'${esc(l.id)}'};renderCases()">Change</button></td></tr>`;
+  };
+  const left = I.left ?? L.left, dl = I.left_to_download ?? L.left_to_download;
   return `<section class="card"><b>Autopilot <span class="chip ${s.enabled ? "ok" : ""}">${s.enabled ? "ON" : "OFF"}</span>${a.busy ? ' <span class="chip">running now...</span>' : ""}</b>
-    <span class="small muted">Every ${s.every_hours} h: new livestreams of the court channel are indexed (whisper on this PC when they have no captions), old streams are indexed a few at a time, then every channel gets the best free cases of ITS categories - claimed, so no case is made twice - and the Excel record is updated.</span>
+    <span class="small muted">Every ${s.every_hours} h: new livestreams of the court channel are ${s.download ? "downloaded and " : ""}indexed, old streams of the whole channel are ${s.download ? "downloaded and " : ""}indexed a few at a time${s.keep_going ? " (and between the full runs every " + s.keep_going_minutes + " min until the channel is done)" : ""}, then every channel gets the best free cases of ITS categories - claimed, so no case is made twice - and the Excel record + category libraries are updated.</span>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">
-      <label class="small">Court channel link<input id="apch" value="${esc(s.channel)}" placeholder="https://www.youtube.com/@..." style="width:100%"></label>
-      <label class="small">Folder of downloaded streams (optional)<input id="apfolder" value="${esc(a.streams_folder || "")}" placeholder="H:\\Judge Boyd Live Streams" style="width:100%"></label>
-      <label class="small">Run every (hours)<input id="aphours" type="number" min="1" max="168" value="${s.every_hours}" style="width:100%"></label>
-      <label class="small">Old streams per run<input id="apback" type="number" min="0" max="200" value="${s.backfill_per_run}" style="width:100%"></label>
+      <label class="small">Court channel link<input type="text" id="apch" value="${esc(s.channel)}" placeholder="https://www.youtube.com/@..." style="width:100%"></label>
+      <label class="small">Streams folder (downloads go here)<input type="text" id="apfolder" value="${esc(a.streams_folder || "")}" placeholder="${esc(a.default_folder || "H:\\Judge Boyd Live Streams")}" style="width:100%"></label>
+      <label class="small">Full run every (hours)<input id="aphours" type="number" min="1" max="168" value="${s.every_hours}" style="width:100%"></label>
+      <label class="small">Old streams indexed per run<input id="apback" type="number" min="0" max="200" value="${s.backfill_per_run}" style="width:100%"></label>
       <label class="small">Most autopilot videos waiting in the queue<input id="apwait" type="number" min="1" max="50" value="${s.max_waiting}" style="width:100%"></label>
+      <label class="small"><input type="checkbox" id="apdl" ${s.download ? "checked" : ""}> Download whole streams (new + old)</label>
+      <label class="small">Streams downloaded per run<input id="apdlper" type="number" min="0" max="50" value="${s.download_per_run}" style="width:100%"></label>
+      <label class="small">Stop downloading below (GB free)<input id="apgb" type="number" min="5" max="5000" value="${s.min_free_gb}" style="width:100%"></label>
+      <label class="small"><input type="checkbox" id="apkeep" ${s.keep_going ? "checked" : ""}> Keep going between runs until the whole channel is done</label>
+      <label class="small">Keep-going run every (minutes)<input id="apkeepmin" type="number" min="5" max="1440" value="${s.keep_going_minutes}" style="width:100%"></label>
     </div>
     <div class="actions" style="justify-content:flex-start">
       <button class="btn primary" onclick="apSave(${!s.enabled})">${s.enabled ? "Switch off" : "Save + switch on"}</button>
       <button class="btn" onclick="apSave(${s.enabled})">Save</button>
       <button class="btn" onclick="apRun()" ${a.busy ? "disabled" : ""}>Run now</button>
-      ${a.record ? `<a class="btn" href="/files/${encodeURIComponent(a.record)}" download>Excel record</a>` : ""}</div>
-    ${L.time ? `<span class="small">Last run ${esc(L.time)}: ${L.new_streams || 0} new stream(s), ${L.backfilled || 0} old stream(s) indexed, ${(L.queued || []).length} case(s) queued${(L.errors || []).length ? ` · <span class="badtext">${esc(L.errors.slice(0, 3).join(" | "))}</span>` : ""}</span>` : ""}
+      ${a.record ? `<a class="btn" href="/files/${encodeURIComponent(a.record)}" download>Excel record</a>` : ""}
+      ${a.catlib ? `<a class="btn" href="/files/${encodeURIComponent(a.catlib)}" download>Category libraries (Excel)</a>` : ""}</div>
+    ${L.time ? `<span class="small">Last full run ${esc(L.time)}: ${L.new_streams || 0} new stream(s), ${L.backfilled || 0} old stream(s) indexed, ${L.downloaded || 0} downloaded, ${(L.queued || []).length} case(s) queued${(L.errors || []).length ? ` · <span class="badtext">${esc(L.errors.slice(0, 3).join(" | "))}</span>` : ""}</span>` : ""}
+    ${I.time && I.time !== L.time ? `<span class="small">Last keep-going run ${esc(I.time)}: ${I.backfilled || 0} indexed, ${I.downloaded || 0} downloaded${(I.errors || []).length ? ` · <span class="badtext">${esc(I.errors.slice(0, 2).join(" | "))}</span>` : ""}</span>` : ""}
+    ${a.streams_total ? `<span class="small">Channel: ${a.streams_total} livestreams · ${left ?? "?"} still to index${s.download ? " · " + (dl ?? "?") + " still to download" : ""}</span>` : ""}
+    ${L.categories ? `<span class="small">Category libraries (free cases): ${Object.entries(L.categories).map(([k, v]) => esc(k) + " " + v).join(" · ")}</span>` : ""}
     <table class="tbl"><thead><tr><th>Channel</th><th>Its categories</th><th>Hearings</th><th>Per run</th></tr></thead><tbody>
-    ${(a.lanes || []).map((l) => `<tr><td><b>${esc(l.name)}</b><div class="small muted">${esc(l.lane)}</div></td><td>${esc(l.categories.join(", "))}</td><td class="small">${esc(l.hearings.join(", "))}</td><td>${l.per_cycle}</td></tr>`).join("")}
-    </tbody></table></section>`;
+    ${lanes.map(laneRow).join("")}
+    </tbody></table>
+    <span class="small muted">Change = this channel takes its cases from other category libraries from the next autopilot run (saved on this PC only).</span></section>`;
+}
+async function laneSave(id, reset) {
+  const body = { style: id };
+  if (reset) body.reset = true;
+  else {
+    body.categories = [...document.querySelectorAll(".lanecat:checked")].map((e) => e.value);
+    body.hearings = [...document.querySelectorAll(".lanehear:checked")].map((e) => e.value);
+    body.per_cycle = $("laneper").value; body.enabled = $("laneon").checked;
+  }
+  const r = await api("/api/lanes", body);
+  if (r.error) return toast(r.error);
+  toast(reset ? "Back to the style's own categories" : "Saved - the next autopilot run uses it");
+  CL.laneEdit = null; CL.ap = await api("/api/autopilot"); renderCases();
 }
 async function apSave(enabled) {
   const r = await api("/api/autopilot", { enabled, channel: $("apch").value.trim(), streams_folder: $("apfolder").value.trim(),
-    every_hours: $("aphours").value, backfill_per_run: $("apback").value, max_waiting: $("apwait").value });
+    every_hours: $("aphours").value, backfill_per_run: $("apback").value, max_waiting: $("apwait").value,
+    download: $("apdl").checked, download_per_run: $("apdlper").value, min_free_gb: $("apgb").value,
+    keep_going: $("apkeep").checked, keep_going_minutes: $("apkeepmin").value });
   if (r.error) { toast(r.error); return; }
   toast(enabled ? "Autopilot is on" : "Saved"); CL.ap = await api("/api/autopilot"); renderCases();
 }

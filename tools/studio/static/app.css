@@ -116,7 +116,7 @@ header.top{background:rgba(10,10,24,.55);border-bottom:1px solid var(--line);bac
 .btn.primary:hover{filter:brightness(1.1);background:linear-gradient(90deg,#8b5cf6,#22d3ee)}
 .btn.danger{border-color:var(--bad);color:var(--bad-ink)}.btn.accent{border-color:var(--accent);color:var(--accent-ink)}
 .chip{background:rgba(255,255,255,.08);color:var(--soft)}.chip.run{color:#67e8f9}
-textarea.links,select,input[type=text]{background:rgba(255,255,255,.05);border-color:var(--line);color:var(--ink)}
+textarea.links,select,input[type=text],input[type=number],input[type=password]{background:rgba(255,255,255,.05);border-color:var(--line);color:var(--ink)}
 .seg{background:rgba(255,255,255,.04);border-color:var(--line)}.seg button{color:var(--mute)}
 .seg button[aria-checked="true"]{background:rgba(139,92,246,.3);color:#fff;box-shadow:none}
 .tpl[aria-pressed="true"],.vcard[aria-pressed="true"]{border:2px solid #8b5cf6;box-shadow:0 0 18px rgba(139,92,246,.35)}

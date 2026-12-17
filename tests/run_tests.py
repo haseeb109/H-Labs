@@ -3276,6 +3276,93 @@ def t90_studio_sovereign_files():
     assert 'href="#sf"' in idx and "function renderSf" in js and "/api/sf-run" in js
 
 
+def t91_autopilot_download_categories():
+    """Owner 2026-12-17: "channel ke sarri videos download kra ur sath sath index chalti rahai ... daily new streams ...
+    cases category ki libs bana lo taka kal ko hum channels ki just category change kra ur videos bana start ho jaii".
+    The whole channel list is the backlog (read once a day), streams are downloaded while the drive has room, keep-going
+    runs index / download only (no cases queued), a channel's categories change on this PC, category libraries are written."""
+    import zipfile
+    from unittest import mock
+    import ucf.library as L
+    from ucf import autopilot as A, channels as C
+    tmp = Path(tempfile.mkdtemp())
+    old = (L.LOCAL, L.token, A.STATE, A.ROOT)
+    try:
+        L.LOCAL, L.token, A.STATE, A.ROOT = tmp / "lib", (lambda: ""), tmp / "ap.json", tmp
+        chan = [{"id": f"vid{i:08d}", "title": f"Stream {i}", "url": f"https://www.youtube.com/watch?v=vid{i:08d}"} for i in range(6)]
+        calls = {"list": 0, "dl": [], "idx": []}
+
+        def fake_list(url, cfg, limit=None):
+            calls["list"] += 1
+            return chan[: limit or None]
+
+        def fake_dl(f, cfg, ui=print):
+            calls["dl"].append(f["id"])
+            Path(cfg["streams_folder"]).mkdir(parents=True, exist_ok=True)
+            (Path(cfg["streams_folder"]) / f"20261201 {f['title']} [{f['id']}].mp4").write_bytes(b"x")
+            return Path(cfg["streams_folder"])
+
+        def fake_index(url, cfg, ui=print, force=False, whisper=False):
+            vid = L.video_id(url)
+            calls["idx"].append(vid)
+            L.save_stream({"id": vid, "url": url, "title": "T", "date": "20261201",
+                           "cases": [{"id": f"{vid}_60", "name": "N", "category": "Drugs", "hearing": "Plea & sentencing",
+                                      "score": 8, "minutes": 20, "in": "0:01:00", "out": "0:21:00", "link": ""}]})
+        cfg = {"streams_folder": str(tmp / "streams"),
+               "autopilot": {"enabled": True, "channel": "https://www.youtube.com/@court", "check_last": 2, "backfill_per_run": 2,
+                             "download": True, "download_per_run": 2, "min_free_gb": 1, "keep_going": True, "keep_going_minutes": 20}}
+        with mock.patch.object(L, "channel_streams", fake_list), mock.patch.object(A, "download_stream", fake_dl), \
+                mock.patch.object(L, "index_stream", fake_index), mock.patch.object(A, "backlog", lambda c, ch=None: [
+                    {"id": f["id"], "url": f["url"], "why": "channel"} for f in ch or [] if f["id"] not in A._in_library()]), \
+                mock.patch.object(A, "free_gb", lambda p: 500.0):
+            added = []
+            r = A.run(cfg, add_job=lambda u, st, m, o: added.append(st), ui=lambda *a: None, force_route=True)
+            assert calls["idx"][:2] == ["vid00000000", "vid00000001"], calls       # the newest streams first
+            assert r["downloaded"] == 2 and r["new_streams"] == 2 and r["backfilled"] == 2 and r["left"] == 2, r
+            assert added and r["categories"]["Drugs"] >= 1 and A.state()["more"] is True, (added, r.get("categories"))
+            assert (tmp / "output" / "H Labs category libraries.xlsx").is_file()
+            with zipfile.ZipFile(tmp / "output" / "H Labs category libraries.xlsx") as z:
+                assert len([n for n in z.namelist() if n.startswith("xl/worksheets/")]) == 1 + len(L.CATEGORIES)
+            lib = json.loads((L.LOCAL / "categories" / "Drugs.json").read_text(encoding="utf-8"))
+            assert lib["category"] == "Drugs" and all(not c.get("claim") for c in lib["cases"])
+            n_list = calls["list"]
+            # keep-going: due 20 min later while old streams are left; that run indexes, queues nothing, no new full list
+            assert not A.due(cfg) and A.due(cfg, now=time.time() + 21 * 60) and not A.route_due(cfg, now=time.time() + 21 * 60)
+            added.clear()
+            r2 = A.run(cfg, add_job=lambda u, st, m, o: added.append(st), ui=lambda *a: None)
+            assert not added and r2["backfilled"] == 2 and "plan" in r2 and not r2["queued"], r2
+            assert calls["list"] == n_list + 1, calls["list"]               # only the newest check_last, the list is cached
+            # the drive is full: downloads wait, indexing goes on
+        with mock.patch.object(L, "channel_streams", fake_list), mock.patch.object(A, "download_stream", fake_dl), \
+                mock.patch.object(L, "index_stream", fake_index), mock.patch.object(A, "free_gb", lambda p: 3.0):
+            n = len(calls["dl"])
+            r3 = A.run(dict(cfg, autopilot=dict(cfg["autopilot"], min_free_gb=60)), ui=lambda *a: None)
+            assert len(calls["dl"]) == n and any("GB free" in e for e in r3["errors"]), r3["errors"]
+        # a channel's categories change on this PC (config.local.json "lanes"); an older style can be switched on
+        lanes = C.profiles({"overruled": {"categories": ["Drugs"]}, "trial_tales": {"categories": ["Theft & Fraud"], "enabled": True},
+                            "court_beacon": {"enabled": False}})
+        assert lanes["overruled"]["categories"] == ["Drugs"] and lanes["overruled"]["hearings"] == C.profiles({})["overruled"]["hearings"]
+        assert "trial_tales" in lanes and "court_beacon" not in lanes and "trial_tales" not in C.profiles({})
+    finally:
+        L.LOCAL, L.token, A.STATE, A.ROOT = old
+        shutil.rmtree(tmp, ignore_errors=True)
+    sys.path.insert(0, str(ROOT / "tools" / "studio"))
+    import server as SV
+    with tempfile.TemporaryDirectory() as td:
+        cfgp = Path(td) / "config.local.json"
+        with mock.patch.object(SV, "_local_cfg_path", lambda: cfgp), mock.patch.object(C, "ROOT", Path(td)):
+            (Path(td) / "styles").symlink_to(ROOT / "styles")
+            got = {x["id"]: x for x in SV.lanes_set({"style": "overruled", "categories": ["Drugs", "Nope"], "per_cycle": 3})}
+            assert got["overruled"]["categories"] == ["Drugs"] and got["overruled"]["changed"] and got["overruled"]["per_cycle"] == 3
+            try:
+                SV.lanes_set({"style": "overruled", "categories": []})
+                raise AssertionError("an empty lane was accepted")
+            except ValueError:
+                pass
+            got = {x["id"]: x for x in SV.lanes_set({"style": "overruled", "reset": True})}
+            assert not got["overruled"]["changed"] and "lanes" not in json.loads(cfgp.read_text())
+
+
 def t88_jsflabs_voice():
     """Owner 2026-12-15: "ai33 khatam ya optional, jsflabs sub channels ke voiceovers ke liye, channel ke sath voice id".
     JSF Labs is a TTS provider (reply -> audio_url download, 429 retry), every channel has its own voice id (config.local.json
@@ -4319,6 +4406,7 @@ def main():
     check(89, "JSF Labs voice cloning from Studio", t89_jsflabs_clone)
     check(87, "Sovereign Files v11 pack + script checks", t87_sovereign_files_pack)
     check(90, "Studio Sovereign Files page (jobs, texts, prompt)", t90_studio_sovereign_files)
+    check(91, "autopilot downloads + indexes the whole channel, category libraries, channel category change", t91_autopilot_download_categories)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

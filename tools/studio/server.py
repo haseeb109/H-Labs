@@ -328,8 +328,9 @@ class Studio:
         with self.lock:
             return sum(1 for j in self.jobs if j.get("status") in ("queued", "running") and (j.get("options") or {}).get("autopilot"))
 
-    def autopilot_run(self):
-        """One autopilot run in this thread (index new + old streams, route cases to channels, queue, Excel record)."""
+    def autopilot_run(self, force_route=True):
+        """One autopilot run in this thread (index new + old streams, route cases to channels, queue, Excel record).
+        Run now = a full run; the timer's keep-going runs between the full ones only index / download."""
         from ucf import autopilot, config
         if self.autopilot_busy:
             return {"ok": False, "error": "the autopilot is already running"}
@@ -338,8 +339,8 @@ class Studio:
             config.load_env()
             cfg = config.load()
             res = autopilot.run(cfg, add_job=lambda u, st, m, o: self.add([u], st, m, o), waiting=self.autopilot_waiting(),
-                                ui=lambda *a: print("  autopilot:", *a, flush=True))
-            return {"ok": True, **{k: res[k] for k in ("new_streams", "backfilled", "queued", "errors")}}
+                                ui=lambda *a: print("  autopilot:", *a, flush=True), force_route=force_route)
+            return {"ok": True, **{k: res.get(k) for k in ("new_streams", "backfilled", "downloaded", "queued", "errors", "left")}}
         except Exception as e:  # noqa - the Studio keeps running; the page shows the line
             return {"ok": False, "error": f"{type(e).__name__}: {e}"[:300]}
         finally:
@@ -351,7 +352,7 @@ class Studio:
             try:
                 from ucf import autopilot, config
                 if autopilot.due(config.load()):
-                    self.autopilot_run()
+                    self.autopilot_run(force_route=False)
             except Exception as e:  # noqa - never stop the thread
                 print("  autopilot check skipped:", e, flush=True)
 
@@ -676,8 +677,69 @@ def autopilot_get(studio):
     st = autopilot.state()
     return {"settings": autopilot.settings(cfg), "streams_folder": cfg.get("streams_folder", ""), "busy": studio.autopilot_busy,
             "waiting": studio.autopilot_waiting(), "last": st.get("last"), "history": (st.get("history") or [])[-10:],
+            "last_index": st.get("last_index"), "more": bool(st.get("more")),
+            "streams_total": len((st.get("channel_list") or {}).get("streams") or []),
+            "default_folder": str(autopilot.streams_folder({})),
             "lanes": [dict(v, id=k) for k, v in channels.profiles().items()],
-            "record": "H Labs case record.xlsx" if (OUT / "H Labs case record.xlsx").is_file() else ""}
+            "all_lanes": lanes_get(), "categories": list(CATS()), "hearings": list(HEARS()),
+            "record": "H Labs case record.xlsx" if (OUT / "H Labs case record.xlsx").is_file() else "",
+            "catlib": "H Labs category libraries.xlsx" if (OUT / "H Labs category libraries.xlsx").is_file() else ""}
+
+
+def CATS():
+    from ucf.library import CATEGORIES
+    return CATEGORIES
+
+
+def HEARS():
+    from ucf.case_types import HEARINGS
+    return HEARINGS
+
+
+def lanes_get():
+    """Every stream style with its lane as the autopilot uses it on this PC (style.json + config.local.json "lanes")."""
+    from ucf import channels
+    act, local, out = channels.profiles(), channels.overrides(), []
+    for s in styles():
+        try:
+            base = json.loads((ROOT / "styles" / s["id"] / "style.json").read_text(encoding="utf-8")).get("cases") or {}
+        except (OSError, ValueError):
+            base = {}
+        ln = act.get(s["id"])
+        out.append({"id": s["id"], "name": s["name"], "on": ln is not None, "changed": s["id"] in local,
+                    "categories": (ln or {}).get("categories") or base.get("categories") or [],
+                    "hearings": (ln or {}).get("hearings") or base.get("hearings") or ["*"],
+                    "per_cycle": (ln or {}).get("per_cycle", base.get("per_cycle", 1)), "lane": base.get("lane", "")})
+    return out
+
+
+def lanes_set(d):
+    """Change one channel's categories / hearings / cases per run on this PC (config.local.json "lanes"); reset = undo."""
+    sid = d.get("style")
+    if sid not in {s["id"] for s in styles()}:
+        raise ValueError("unknown channel")
+    p = _local_cfg_path()
+    try:
+        local = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        local = {}
+    lanes = local.get("lanes") or {}
+    if d.get("reset"):
+        lanes.pop(sid, None)
+    else:
+        cats = [c for c in d.get("categories") or [] if c in CATS() or c == "*"]
+        hears = [h for h in d.get("hearings") or [] if h in HEARS() or h == "*"] or ["*"]
+        on = bool(d.get("enabled", True))
+        if on and not cats:
+            raise ValueError("pick at least one category (or switch the channel off)")
+        lanes[sid] = {"categories": cats or ["*"], "hearings": hears, "enabled": on,
+                      "per_cycle": max(0, min(10, int(d.get("per_cycle", 1))))}
+    if lanes:
+        local["lanes"] = lanes
+    else:
+        local.pop("lanes", None)
+    p.write_text(json.dumps(local, indent=2), encoding="utf-8")
+    return lanes_get()
 
 
 def autopilot_set(d):
@@ -696,14 +758,21 @@ def autopilot_set(d):
         if ch and not re.match(r"https?://(www\.|m\.)?youtube\.com/", ch):
             raise ValueError("paste the court channel's YouTube link, e.g. https://www.youtube.com/@ChannelName")
         ap["channel"] = ch
-    for k, lo, hi in (("every_hours", 1, 168), ("check_last", 1, 50), ("backfill_per_run", 0, 200), ("max_waiting", 1, 50)):
+    for k, lo, hi in (("every_hours", 1, 168), ("check_last", 1, 50), ("backfill_per_run", 0, 200), ("max_waiting", 1, 50),
+                      ("download_per_run", 0, 50), ("min_free_gb", 5, 5000), ("keep_going_minutes", 5, 1440)):
         if k in d:
             ap[k] = max(lo, min(hi, int(float(d[k]))))
+    for k in ("download", "keep_going"):
+        if k in d:
+            ap[k] = bool(d[k])
     local["autopilot"] = ap
     if "streams_folder" in d:
         f = str(d.get("streams_folder") or "").strip().strip('"')
         if f and not Path(f).is_dir():
-            raise ValueError("that streams folder does not exist on this PC")
+            try:                                   # a new folder for the autopilot's downloads is made here
+                Path(f).mkdir(parents=True, exist_ok=True)
+            except OSError:
+                raise ValueError("that streams folder does not exist on this PC and could not be made")
         local["streams_folder"] = f
     p.write_text(json.dumps(local, indent=2), encoding="utf-8")
     return {"ok": True}
@@ -1530,6 +1599,11 @@ def make_handler(studio):
                 if u.path == "/api/autopilot":
                     try:
                         return self._send(200, autopilot_set(d))
+                    except (ValueError, OSError) as e:
+                        return self._send(400, {"error": str(e)[:200]})
+                if u.path == "/api/lanes":
+                    try:
+                        return self._send(200, {"lanes": lanes_set(d)})
                     except (ValueError, OSError) as e:
                         return self._send(400, {"error": str(e)[:200]})
                 if u.path == "/api/autopilot/run":
