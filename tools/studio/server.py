@@ -1002,6 +1002,37 @@ def jsf_voices(language="en", gender=""):
     return rows
 
 
+def jsf_check():
+    from ucf import jsflabs
+    ok, msg = jsflabs.check_key()
+    return {"ok": ok, "message": "JSF Labs key works" if ok else msg}
+
+
+def jsf_clones():
+    from ucf import jsflabs
+    return [{"voice_id": v.get("voice_id", ""), "name": v.get("name", ""), "gender": v.get("gender", ""),
+             "language": v.get("language", ""), "created_at": v.get("created_at", "")} for v in jsflabs.clones()]
+
+
+def jsf_clone(d):
+    """A sample dropped on the page (input/<file>) -> a cloned JSF Labs voice. Free; needs the owner's yes that the voice
+    may be cloned (own voice / a narrator who agreed)."""
+    from ucf import jsflabs
+    if not d.get("consent"):
+        raise ValueError("tick the box: you have the right to clone this voice (your own, or the speaker agreed)")
+    f = (INPUT / Path(str(d.get("file") or "")).name).resolve()
+    if INPUT.resolve() not in f.parents or not f.is_file():
+        raise ValueError("drop the voice sample file first")
+    wav, secs = jsflabs.prepare_sample(f, STATE / "voice_samples")
+    v = jsflabs.clone(wav, d.get("name"), d.get("gender") or "Unspecified", d.get("language") or "en")
+    _JSF_CACHE.pop("clones", None)
+    try:
+        f.unlink()                                   # the sample is kept by JSF Labs; no copy left in input/
+    except OSError:
+        pass
+    return {"voice_id": v.get("voiceId") or v.get("voice_id"), "name": v.get("name"), "seconds": round(secs, 1)}
+
+
 def stock_start(tags=None, count=8):
     """Run tools/stock_fetch.py in the background (one at a time); output in state/stock_fetch.log."""
     pr = _stock["proc"]
@@ -1218,6 +1249,16 @@ def make_handler(studio):
                     return self._send(200, autopilot_get(studio))
                 if u.path == "/api/settings":
                     return self._send(200, settings_get())
+                if u.path == "/api/jsf-check":
+                    try:
+                        return self._send(200, jsf_check())
+                    except Exception as e:     # noqa
+                        return self._send(200, {"ok": False, "message": str(e)[:300]})
+                if u.path == "/api/jsf-clones":
+                    try:
+                        return self._send(200, {"voices": jsf_clones()})
+                    except Exception as e:     # noqa
+                        return self._send(200, {"error": str(e)[:300]})
                 if u.path == "/api/jsf-voices":
                     try:
                         return self._send(200, {"voices": jsf_voices((q.get("language") or ["en"])[0][:5],
@@ -1292,6 +1333,11 @@ def make_handler(studio):
                         return self._send(200, {"set": set_key(d.get("id"), d.get("value")), "keys": keys_status()})
                     except ValueError as e:
                         return self._send(400, {"error": str(e)})
+                if u.path == "/api/jsf-clone":
+                    try:
+                        return self._send(200, jsf_clone(d))
+                    except Exception as e:     # noqa - no key / bad sample / 402 UPGRADE_REQUIRED: a clear line in the page
+                        return self._send(400, {"error": str(e)[:300]})
                 if u.path == "/api/voices":
                     try:
                         return self._send(200, {"voices": set_channel_voice(d.get("style"), d.get("voice_id"))})

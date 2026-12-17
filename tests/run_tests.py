@@ -3060,6 +3060,69 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t89_jsflabs_clone():
+    """Owner 2026-12-17: "jsflabs ma voice clone kaise bana sakte hain" - Studio > Settings > Channel voices > Clone a voice:
+    the sample becomes a clean mono WAV (max 30 s, min 8 s), goes to /voice-clone as multipart, the voice id comes back;
+    no permission tick = no clone; only files in input/ are used."""
+    import subprocess as _sp, tempfile, io, os as _os
+    from unittest import mock
+    from ucf import jsflabs as J
+    sys.path.insert(0, str(ROOT / "tools" / "studio"))
+    import server as SV
+    with tempfile.TemporaryDirectory() as td:
+        td = Path(td)
+        long_, short = td / "narrator.mp3", td / "short.wav"
+        _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=200:d=40", str(long_)], check=True)
+        _sp.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=200:d=3", str(short)], check=True)
+        wav, secs = J.prepare_sample(long_, td / "out")
+        assert wav.suffix == ".wav" and 29.5 <= secs <= 30.5, secs
+        try:
+            J.prepare_sample(short, td / "out")
+            raise AssertionError("a 3 s sample was accepted")
+        except J.JSFError as e:
+            assert e.code == "SAMPLE_TOO_SHORT"
+        sent = {}
+
+        class R:
+            status = 201
+            def __init__(self, req):
+                sent["url"], sent["ct"], sent["body"] = req.full_url, req.headers.get("Content-type"), req.data
+            def read(self):
+                return json.dumps({"success": True, "data": {"voiceId": "jsf_clone_abc", "name": "SF Narrator"}}).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+        old = _os.environ.get("JSFLABS_API_KEY")
+        _os.environ["JSFLABS_API_KEY"] = "jsf_test_key_not_real"
+        try:
+            with mock.patch.object(J.urllib.request, "urlopen", lambda req, timeout=0: R(req)):
+                v = J.clone(wav, "SF Narrator", "Male", "en")
+                assert v["voiceId"] == "jsf_clone_abc" and sent["url"].endswith("/api/v1/voice-clone")
+                assert sent["ct"].startswith("multipart/form-data; boundary=")
+                for part in (b'name="name"\r\n\r\nSF Narrator', b'name="gender"\r\n\r\nMale', b'name="language"\r\n\r\nen',
+                             b'name="audio"; filename="narrator_sample.wav"'):
+                    assert part in sent["body"], part
+                # Studio: permission tick needed, file only from input/
+                inp = td / "input"; inp.mkdir()
+                (inp / "narrator.mp3").write_bytes(long_.read_bytes())
+                with mock.patch.object(SV, "INPUT", inp), mock.patch.object(SV, "STATE", td / "state"):
+                    for bad in ({"file": "narrator.mp3", "name": "SF Narrator"},
+                                {"file": "../../secret.mp3", "name": "SF Narrator", "consent": True}):
+                        try:
+                            SV.jsf_clone(bad)
+                            raise AssertionError(f"accepted {bad}")
+                        except ValueError:
+                            pass
+                    r = SV.jsf_clone({"file": "narrator.mp3", "name": "SF Narrator", "gender": "Male", "consent": True})
+                    assert r["voice_id"] == "jsf_clone_abc" and not (inp / "narrator.mp3").exists(), r
+        finally:
+            if old is None:
+                _os.environ.pop("JSFLABS_API_KEY", None)
+            else:
+                _os.environ["JSFLABS_API_KEY"] = old
+
+
 def t88_jsflabs_voice():
     """Owner 2026-12-15: "ai33 khatam ya optional, jsflabs sub channels ke voiceovers ke liye, channel ke sath voice id".
     JSF Labs is a TTS provider (reply -> audio_url download, 429 retry), every channel has its own voice id (config.local.json
@@ -4100,6 +4163,7 @@ def main():
     check(85, "channel lanes + case autopilot + Excel record", t85_channel_lanes_autopilot_record)
     check(86, "v11 competitor editing + title/thumbnail rules", t86_v11_competitor_editing)
     check(88, "JSF Labs voice for every channel + channel voice ids", t88_jsflabs_voice)
+    check(89, "JSF Labs voice cloning from Studio", t89_jsflabs_clone)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)
