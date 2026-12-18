@@ -1243,6 +1243,75 @@ def _trim_vo(text, lo, hi, max_s, wps):
     return None
 
 
+PROC_RX = re.compile(r"procedur|no hearing|scheduling|reset|bond paperwork|appearance", re.I)
+
+
+def setup_line(c, lo=35, hi=45):
+    """A plain setup voice for a case the script places (no brain wording left): who, what, why to watch. lo-hi words."""
+    name = str(c.get("name") or "").strip()
+    first = name.split()[0] if name else "this defendant"
+    name = name or "the next defendant"
+    charge = str(c.get("charge") or "").strip().rstrip(".")
+    parts = [f"Next up is {name}" + (f", here on a {charge.lower()} case." if charge else "."),
+             "The file is open, the lawyers are ready, and the courtroom goes quiet.",
+             f"What happens in the next few minutes will decide where {first} goes from here.",
+             "Listen closely to every answer, because the judge certainly is.",
+             "This one turns quickly."]
+    out = []
+    for p in parts:
+        if len(" ".join(out + [p]).split()) > hi:
+            break
+        out.append(p)
+        if len(" ".join(out).split()) >= lo:
+            break
+    return " ".join(out)
+
+
+def place_passengers(plan, cfg, notes, lo=35, hi=45):
+    """Report 14 (second run, 2026-12-18): a used case in no video, and a case the brain rejected with 8:34 (the only reject
+    reasons are procedure or under 2:00). Such a case rides as a passenger in the shortest video that has room (with a
+    plain setup voice); with no room it is carried to a later stream; only a case under 2:00 is rejected."""
+    from . import timeline as TL
+    vids = [v for v in plan.get("videos") or [] if isinstance(v, dict) and isinstance(v.get("case_ids"), list)]
+    placed = {i for v in vids for i in v["case_ids"]}
+    by = {c.get("id"): c for c in plan.get("cases") or [] if isinstance(c, dict)}
+
+    def length(c):
+        try:
+            return TL.case_len(c)
+        except (KeyError, TypeError, ValueError):
+            return 0.0
+    rmax = float(cfg.get("runtime_max") or 0) or 1e9
+    for c in by.values():
+        st = c.get("status")
+        stray = st == "used" and c.get("id") not in placed
+        bad_rej = st == "rejected" and length(c) >= 120 and not PROC_RX.search(str(c.get("reject_reason") or ""))
+        if not (stray or bad_rej):
+            continue
+        n = length(c)
+        if n < 120:
+            c["status"], c["reject_reason"] = "rejected", "under 2:00 of hearing (set by the script)"
+            notes.append(f"case {c.get('id')} ({c.get('name')}): in no video and under 2:00 -> rejected")
+            continue
+        lens = {id(v): sum(length(by[i]) for i in v["case_ids"] if i in by) for v in vids}
+        hosts = [v for v in vids if len(v["case_ids"]) < 6 and lens[id(v)] + n <= rmax]
+        if hosts:
+            h = min(hosts, key=lambda v: lens[id(v)])
+            if h["case_ids"]:
+                h.setdefault("bridges", []).append({"after_case_id": h["case_ids"][-1], "text": setup_line(c, lo, hi)})
+            h["case_ids"] = list(h["case_ids"]) + [c["id"]]
+            c["status"] = "used"
+            c.pop("reject_reason", None)
+            placed.add(c["id"])
+            notes.append(f"case {c.get('id')} ({c.get('name')}, {fmt_dur(n)}): {'in no video' if stray else 'rejected by the brain'}"
+                         f" -> passenger at the end of video {h.get('n')} (setup voice written by the script - check it)")
+        else:
+            c["status"], c["carry_reason"] = "carried", "no video had room (set by the script)"
+            c.pop("reject_reason", None)
+            notes.append(f"case {c.get('id')} ({c.get('name')}): no video had room -> carried to a later stream")
+    return notes
+
+
 def last_resort(plan, segs, cfg):
     """2026-12-10 (Findley jury stream): Hive left 9 small errors after 3 rounds and the whole render stopped.
     Mechanical repairs only, no new wording: long voice-overs lose their last sentence(s), call-outs outside 3-7 words
@@ -1289,11 +1358,7 @@ def last_resort(plan, segs, cfg):
                 v["callouts"] = keep
     notes += fill_case_labels(plan, segs)
     notes += fix_title_patterns(plan)
-    placed = {i for v in plan.get("videos") or [] if isinstance(v, dict) for i in v.get("case_ids") or []}
-    for c in plan.get("cases") or []:
-        if isinstance(c, dict) and c.get("status") == "used" and c.get("id") not in placed:
-            c["status"], c["reason"] = "rejected", "not placed in any video (set by the script)"
-            notes.append(f"case {c.get('id')} ({c.get('name')}): in no video -> rejected (the other cases go on)")
+    place_passengers(plan, cfg, notes, s_lo, s_hi)
     snap_callouts(plan, segs, cfg, notes)
     plan["_titles_soft"] = True
     notes.append("title faults in slots 2-5 / a short thumbnail line are warnings now (edit them in titles.txt)")

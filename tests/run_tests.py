@@ -3088,9 +3088,21 @@ def t92_report14_labels_patterns_stubs():
     E2 = []
     V._vo_words("bridge 4", " ".join(["word"] * 32) + ".", 35, 45, 99, 2.5, E2, "video 1")
     assert E2, "without the last resort a short bridge is still an error"
+    # second run of 92jqX0VM0yM (v2026.12.18.1): case 4 (8:34) rejected -> "the ONLY reject reasons are procedure or under 2:00"
     p2 = json.loads(json.dumps(plan))
-    V.last_resort(p2, segs, {"pack": "trial_tales_v11"})
-    assert {c["id"]: c["status"] for c in p2["cases"]}[4] == "rejected", p2["cases"]
+    p2["cases"].append({"id": 5, "status": "rejected", "in": "1:00:00", "out": "1:08:34", "name": "Jason Townson",
+                        "reject_reason": "weak"})
+    p2["cases"].append({"id": 6, "status": "used", "in": "2:00:00", "out": "2:01:05", "name": "Ricardo Vargas"})
+    p2["videos"].append({"n": 2, "case_ids": []})
+    notes = V.last_resort(p2, segs, {"pack": "trial_tales_v11", "runtime_max": 4200})
+    st = {c["id"]: c["status"] for c in p2["cases"]}
+    assert st[4] == "used" and st[5] == "used" and st[6] == "rejected", (st, notes)
+    v1 = p2["videos"][0]
+    assert v1["case_ids"][0] == 1 and 4 in sum((v["case_ids"] for v in p2["videos"]), []), p2["videos"]
+    for v in p2["videos"]:
+        for b in v.get("bridges") or []:
+            assert 35 <= len(b["text"].split()) <= 45 and b["after_case_id"] in v["case_ids"], b
+    assert "Jason goes" in V.setup_line({"name": "Jason Townson"}) and "the goes" not in V.setup_line({})
     # the stub reply is asked again and does not use up a repair round
     d = Path(tempfile.mkdtemp())
     (d / "stub.txt").write_text("{}", encoding="utf-8")
