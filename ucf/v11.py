@@ -1034,10 +1034,12 @@ def fix_video(v, vc, segs, cfg, env=None):
     lastc = vc[-1]
     lp = TL.case_parts(lastc)
     keep_ch = []
-    l_in, first_in = parse_tc(lastc["in"]), parse_tc(vc[0]["in"])
+    l_in, l_out, first_in = parse_tc(lastc["in"]), parse_tc(lastc["out"]), parse_tc(vc[0]["in"])
     for ch in v.get("chapters") or []:
         t = _sec(ch.get("tc") if isinstance(ch, dict) else None)
-        if t is not None and t >= l_in - 0.01 and abs(t - first_in) > 1.0:
+        # only a chapter INSIDE the last case: the last case is not always the latest in the stream (category order /
+        # a passenger added at the end, 92jqX0VM0yM: 5 chapters of earlier-played, later-in-stream cases were dropped)
+        if t is not None and l_in - 0.01 <= t <= l_out + 0.01 and abs(t - first_in) > 1.0:
             after = sum(max(0.0, b - max(a, t)) for a, b in lp)
             if after < 30:
                 notes.append(f"chapter {ch.get('tc')} dropped (in the last 60 s of the video)")
@@ -1312,6 +1314,21 @@ def place_passengers(plan, cfg, notes, lo=35, hi=45):
     return notes
 
 
+def fill_followups(plan, notes):
+    """A video holding a case whose ruling is pending (ruling_deferred) needs followup_owed (the sheet's FOLLOW-UP OWED)."""
+    by = {c.get("id"): c for c in plan.get("cases") or [] if isinstance(c, dict)}
+    for v in plan.get("videos") or []:
+        if not isinstance(v, dict) or v.get("followup_owed"):
+            continue
+        pend = [by[i] for i in v.get("case_ids") or [] if i in by and by[i].get("ruling_deferred")]
+        if pend or v.get("verdict_pending"):
+            c = pend[0] if pend else {}
+            v["followup_owed"] = {"case": str(c.get("name") or "the pending case"),
+                                  "ruling_expected": str(c.get("ruling_expected") or c.get("next_date") or "a later hearing")}
+            notes.append(f"video {v.get('n')}: followup_owed set for {v['followup_owed']['case']} (its ruling is pending)")
+    return notes
+
+
 def last_resort(plan, segs, cfg):
     """2026-12-10 (Findley jury stream): Hive left 9 small errors after 3 rounds and the whole render stopped.
     Mechanical repairs only, no new wording: long voice-overs lose their last sentence(s), call-outs outside 3-7 words
@@ -1359,6 +1376,7 @@ def last_resort(plan, segs, cfg):
     notes += fill_case_labels(plan, segs)
     notes += fix_title_patterns(plan)
     place_passengers(plan, cfg, notes, s_lo, s_hi)
+    fill_followups(plan, notes)
     snap_callouts(plan, segs, cfg, notes)
     plan["_titles_soft"] = True
     notes.append("title faults in slots 2-5 / a short thumbnail line are warnings now (edit them in titles.txt)")

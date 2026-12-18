@@ -3103,6 +3103,22 @@ def t92_report14_labels_patterns_stubs():
         for b in v.get("bridges") or []:
             assert 35 <= len(b["text"].split()) <= 45 and b["after_case_id"] in v["case_ids"], b
     assert "Jason goes" in V.setup_line({"name": "Jason Townson"}) and "the goes" not in V.setup_line({})
+    # third run (v2026.12.18.3): the passenger's ruling was pending (followup_owed missing) and 5 chapters of cases played
+    # earlier but later in the stream were dropped as "in the last 60 s" (the passenger plays last but is earlier in the stream)
+    p3 = {"cases": [{"id": 4, "status": "rejected", "in": "1:13:49", "out": "1:26:15", "name": "Jason Townson",
+                     "ruling_deferred": True}], "videos": [{"n": 1, "case_ids": []}]}
+    nt = []
+    V.place_passengers(p3, {"runtime_max": 4200}, nt)
+    V.fill_followups(p3, nt)
+    assert p3["videos"][0]["followup_owed"]["case"] == "Jason Townson", (p3, nt)
+    cfg11 = {"pack": "trial_tales_v11"}
+    c5 = {"id": 5, "status": "used", "in": "1:41:01", "out": "1:58:04", "name": "Darius Torres"}
+    c4 = {"id": 4, "status": "used", "in": "1:13:49", "out": "1:26:15", "name": "Jason Townson"}
+    vv = {"n": 1, "case_ids": [5, 4], "chapters": [{"tc": "1:41:01", "label": "a"}, {"tc": "1:47:50", "label": "b"},
+                                                   {"tc": "1:57:14", "label": "c"}, {"tc": "1:13:49", "label": "d"}]}
+    nt = V.fix_video(vv, [c5, c4], [], cfg11) or []
+    tcs = [ch["tc"] for ch in vv["chapters"]]
+    assert "1:47:50" in tcs and "1:57:14" in tcs, (tcs, nt)
     # the stub reply is asked again and does not use up a repair round
     d = Path(tempfile.mkdtemp())
     (d / "stub.txt").write_text("{}", encoding="utf-8")
