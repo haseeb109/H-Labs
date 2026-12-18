@@ -3105,6 +3105,55 @@ def t92_report14_labels_patterns_stubs():
     assert cfg["_mock_queue"] == [], "all three replies were asked for"
 
 
+def t93_autopilot_download_retry():
+    """Studio 2026-12-18: keep-going run "_tlorTamUCE: download failed: ['ERROR: The downloaded file is empty']" after ONE try.
+    Now the fallback clients and a plain try (no speed-up) follow, a 0-byte leftover is no download, and a stream that keeps
+    failing rests a week instead of being tried every 20 minutes."""
+    import subprocess as _sp
+    from unittest import mock
+    import ucf.library as L
+    from ucf import autopilot as A, download as D
+    tmp = Path(tempfile.mkdtemp())
+    old = A.STATE
+    try:
+        A.STATE = tmp / "ap.json"
+        folder = tmp / "streams"
+        folder.mkdir()
+        (folder / "20261201 Court [_tlorTamUCE].mp4").write_bytes(b"")          # the empty file of the failed try
+        assert L.local_media("_tlorTamUCE", {"streams_folder": str(folder)}) is None, "a 0-byte file is not a download"
+        n = {"run": 0}
+
+        def fake_run(cmd, **k):
+            n["run"] += 1
+            if n["run"] < 3:
+                (folder / "20261201 Court [_tlorTamUCE].mp4").write_bytes(b"")
+                return _sp.CompletedProcess(cmd, 1, "", "ERROR: The downloaded file is empty")
+            assert "--http-chunk-size" not in cmd or n["run"] < 4
+            (folder / "20261201 Court [_tlorTamUCE].mp4").write_bytes(b"video" * 100)
+            return _sp.CompletedProcess(cmd, 0, "", "")
+        cfg = {"streams_folder": str(folder)}
+        f = {"id": "_tlorTamUCE", "url": "https://www.youtube.com/watch?v=_tlorTamUCE", "title": "Court"}
+        with mock.patch.object(_sp, "run", fake_run), mock.patch.object(D, "_supports", lambda flag: False):
+            got = A.download_stream(f, cfg, ui=lambda *a: None)
+        assert got and got.stat().st_size > 0 and n["run"] == 3, (got, n)
+        assert not A.dl_resting("_tlorTamUCE") and "_tlorTamUCE" not in (A.state().get("dl_failed") or {})
+        g = {"id": "badbadbad00", "url": "u", "title": "Bad"}
+        fail = lambda cmd, **k: _sp.CompletedProcess(cmd, 1, "", "ERROR: The downloaded file is empty")
+        with mock.patch.object(_sp, "run", fail), mock.patch.object(D, "_supports", lambda flag: False):
+            for i in range(A.DL_TRIES):
+                assert not A.dl_resting("badbadbad00")
+                try:
+                    A.download_stream(g, cfg, ui=lambda *a: None)
+                    raise AssertionError("must fail")
+                except L.LibraryError as e:
+                    assert "tries" in str(e) and "empty" in str(e), e
+        assert A.dl_resting("badbadbad00"), A.state()
+        assert not list(folder.glob("*badbadbad00*")), "leftovers removed"
+    finally:
+        A.STATE = old
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def t89_jsflabs_clone():
     """Owner 2026-12-17: "jsflabs ma voice clone kaise bana sakte hain" - Studio > Settings > Channel voices > Clone a voice:
     the sample becomes a clean mono WAV (max 30 s, min 8 s), goes to /voice-clone as multipart, the voice id comes back;
@@ -4456,6 +4505,7 @@ def main():
     check(90, "Studio Sovereign Files page (jobs, texts, prompt)", t90_studio_sovereign_files)
     check(91, "autopilot downloads + indexes the whole channel, category libraries, channel category change", t91_autopilot_download_categories)
     check(92, "report 14: labels / title tags filled, short VO warns, stub reply asked again", t92_report14_labels_patterns_stubs)
+    check(93, "autopilot download: fallback tries after an empty file, a failing stream rests", t93_autopilot_download_retry)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

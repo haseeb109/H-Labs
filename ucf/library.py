@@ -307,7 +307,12 @@ def local_media(vid, cfg, title=""):
         return None
     want = re.sub(r"[^a-z0-9]+", "", (title or "").lower())
     for p in Path(folder).rglob("*"):
-        if p.suffix.lower() in MEDIA_EXT and p.is_file():
+        if p.suffix.lower() in MEDIA_EXT and p.is_file() and ".part" not in p.name:
+            try:
+                if not p.stat().st_size:             # 2026-12-18: a 0-byte leftover ("file is empty") is no download
+                    continue
+            except OSError:
+                continue
             if vid in p.name or (want and re.sub(r"[^a-z0-9]+", "", p.stem.lower()) == want):
                 return p
     return None

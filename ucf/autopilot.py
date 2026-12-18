@@ -104,8 +104,42 @@ def channel_list(cfg, s, ui=print, now=None):
     return found
 
 
+DL_TRIES, DL_REST_DAYS = 3, 7          # a stream that failed 3 runs in a row rests a week (never blocks the rest)
+
+
+def _clean_leftovers(folder, vid):
+    """Empty / half files of a failed try ("The downloaded file is empty" leaves a 0-byte file yt-dlp then trusts)."""
+    for p in Path(folder).glob(f"*[[]{vid}[]]*"):
+        try:
+            if p.suffix in (".part", ".ytdl", ".temp") or ".part-Frag" in p.name or (p.is_file() and p.stat().st_size == 0):
+                p.unlink()
+        except OSError:
+            pass
+
+
+def dl_resting(vid):
+    """True while a stream that keeps failing rests (DL_TRIES fails, then DL_REST_DAYS days)."""
+    d = (state().get("dl_failed") or {}).get(vid) or {}
+    return int(d.get("n", 0)) >= DL_TRIES and time.time() - float(d.get("ts", 0)) < DL_REST_DAYS * 86400
+
+
+def _dl_mark(vid, why=None):
+    st = state()
+    m = st.get("dl_failed") or {}
+    if why is None:
+        m.pop(vid, None)
+    else:
+        d = m.get(vid) or {}
+        n = int(d.get("n", 0)) + 1 if time.time() - float(d.get("ts", 0)) < DL_REST_DAYS * 86400 else 1
+        m[vid] = {"n": n, "ts": time.time(), "error": str(why)[:200]}
+    st["dl_failed"] = m
+    _save_state(st)
+
+
 def download_stream(f, cfg, ui=print):
-    """The whole stream into the streams folder ("<date> <title> [<id>].mp4"). -> Path, or None when it is already there."""
+    """The whole stream into the streams folder ("<date> <title> [<id>].mp4"). -> Path, or None when it is already there.
+    Report 2026-12-18 (_tlorTamUCE): "The downloaded file is empty" on the one try there was. Now: the same fallback clients
+    as a normal run, then a last try without the 10 MB pieces / parallel fragments; leftovers are removed between tries."""
     import subprocess
     from . import download
     if library.local_media(f["id"], dict(cfg, streams_folder=str(streams_folder(cfg))), f.get("title", "")):
@@ -113,15 +147,28 @@ def download_stream(f, cfg, ui=print):
     folder = streams_folder(cfg)
     folder.mkdir(parents=True, exist_ok=True)
     ui(f"downloading {f.get('title', '')[:70] or f['id']} ...")
-    r = subprocess.run(download._cmd(cfg) + ["-f", download.video_format(cfg)] + download.SPEED +
-                       ["--merge-output-format", "mp4", "--no-playlist", "--newline",
-                        "-o", str(folder / "%(upload_date)s %(title).80B [%(id)s].%(ext)s"), f["url"]],
-                       capture_output=True, text=True, timeout=8 * 3600)
-    got = library.local_media(f["id"], dict(cfg, streams_folder=str(folder)), "")
-    if r.returncode or not got:
-        tail = [ln for ln in (r.stderr or "").strip().splitlines() if "ERROR" in ln][-1:] or (r.stderr or "").strip().splitlines()[-1:]
-        raise library.LibraryError(f"{f['id']}: download failed: {tail}")
-    return got
+    tries = [(n, e, download.SPEED) for n, e in download._strategies(cfg)]
+    tries.append(("plain download (no speed-up)", tries[-1][1] if len(tries) > 1 else None, []))
+    tail = []
+    for k, (name, extra, speed) in enumerate(tries):
+        if k:
+            ui(f"  download failed ({tail[0] if tail else '?'}) - trying again: {name} ({k + 1}/{len(tries)})")
+        _clean_leftovers(folder, f["id"])
+        r = subprocess.run(download._cmd(cfg, extra) + ["-f", download.video_format(cfg)] + speed +
+                           ["--merge-output-format", "mp4", "--no-playlist", "--newline",
+                            "-o", str(folder / "%(upload_date)s %(title).80B [%(id)s].%(ext)s"), f["url"]],
+                           capture_output=True, text=True, timeout=8 * 3600)
+        got = library.local_media(f["id"], dict(cfg, streams_folder=str(folder)), "")
+        if not r.returncode and got and Path(got).stat().st_size > 0:
+            _dl_mark(f["id"])
+            return got
+        err = (r.stderr or "").strip().splitlines()
+        tail = [ln for ln in err if "ERROR" in ln][-1:] or err[-1:]
+        if "Sign in to confirm" in (r.stderr or "") or "Private video" in (r.stderr or "") or "members" in (r.stderr or "").lower():
+            break                                   # no other client gets past these
+    _clean_leftovers(folder, f["id"])
+    _dl_mark(f["id"], tail)
+    raise library.LibraryError(f"{f['id']}: download failed after {k + 1} tries: {tail}")
 
 
 def _in_library():
@@ -173,7 +220,7 @@ def run(cfg, add_job=None, waiting=0, ui=print, plan_only=False, force_route=Fal
     def fetch(f):
         """download on: the whole stream first (indexing then uses that file), while the drive has room."""
         nonlocal dl_left
-        if dl_left <= 0:
+        if dl_left <= 0 or dl_resting(f["id"]):
             return
         gb = free_gb(cfg["streams_folder"])
         if gb < float(s.get("min_free_gb", 60)):
