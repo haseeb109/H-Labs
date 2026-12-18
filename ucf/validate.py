@@ -251,6 +251,10 @@ def autofix(plan, segs=None, cfg=None):
             n = fix_title_judge(v, plan.get("judge_name") or (cfg or {}).get("judge_name"))
             if n:
                 notes.append(f"video {v.get('n')}: judge's full name put in {n} title(s)")
+    from . import v11 as V11
+    if V11.on(cfg):                    # 2026-12-17 report 14: labels / title tags the brain left out, filled before the check
+        notes += V11.fill_case_labels(plan, segs)
+        notes += V11.fix_title_patterns(plan)
     if segs:
         for c in cases:
             if c.get("status") == "used":

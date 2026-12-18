@@ -3062,6 +3062,49 @@ def t64_soft_packaging_kept():
     return "only title / overlay rules left -> video kept, titles flagged; VO / case rules still block"
 
 
+def t92_report14_labels_patterns_stubs():
+    """Report #14 (2026-12-17, trial_tales_v11, 92jqX0VM0yM): deepseek flash answered r1 and r3 with ~8 tokens, every case
+    had no category / case_types / signals, title tags 'caught_lying' / 'number_led', a 32-word bridge, a used case in no video."""
+    from ucf import v11 as V, validate as VAL, brain as B
+    segs = [{"start": 100.0, "end": 104.0, "text": "you lied to this court, I sentence you to ten years in prison"}]
+    cases = [{"id": 1, "status": "used", "in": "0:01:40", "out": "0:12:00", "charge": "theft"},
+             {"id": 4, "status": "used", "in": "0:20:00", "out": "0:30:00"}]
+    v = {"n": 1, "case_ids": [1], "titles": [{"slot": i + 1, "pattern": p, "text": "t"} for i, p in
+                                             enumerate(["caught_lying", "even_stunned", "thought_twist", "number_led", "one_moment"])]}
+    plan = {"cases": cases, "videos": [v], "gaps": []}
+    notes = V.fill_case_labels(plan, segs) + V.fix_title_patterns(plan)
+    for c in cases:
+        assert c["category"] in V.CATEGORIES and c["case_types"] and all(x in V.CASE_TYPES for x in c["case_types"]), c
+        assert set(c["signals"]) == set(V.SIGNALS), c["signals"]
+    pats = [t["pattern"] for t in v["titles"]]
+    assert all(p in V.TITLE_PATTERNS for p in pats) and len(set(pats)) == 5 and pats[1:3] == ["even_stunned", "thought_twist"] \
+        and pats[4] == "one_moment", pats
+    assert any("own words" in n for n in notes) and any("pattern" in n for n in notes), notes
+    src = (ROOT / "ucf" / "validate.py").read_text(encoding="utf-8")
+    assert "fill_case_labels" in src and "fix_title_patterns" in src, "autofix fills the labels before the validator"
+    E, W = [], []
+    V._vo_words("bridge 4", " ".join(["word"] * 32) + ".", 35, 45, 99, 2.5, E, "video 1", W)
+    assert not E and W and "short" in W[0], (E, W)
+    E2 = []
+    V._vo_words("bridge 4", " ".join(["word"] * 32) + ".", 35, 45, 99, 2.5, E2, "video 1")
+    assert E2, "without the last resort a short bridge is still an error"
+    p2 = json.loads(json.dumps(plan))
+    V.last_resort(p2, segs, {"pack": "trial_tales_v11"})
+    assert {c["id"]: c["status"] for c in p2["cases"]}[4] == "rejected", p2["cases"]
+    # the stub reply is asked again and does not use up a repair round
+    d = Path(tempfile.mkdtemp())
+    (d / "stub.txt").write_text("{}", encoding="utf-8")
+    (d / "bad.txt").write_text("not json at all " * 30, encoding="utf-8")
+    calls = []
+    cfg = {"brain": "mock", "model": "m", "max_repair_rounds": 0,
+           "_mock_queue": [str(d / "stub.txt"), str(d / "stub.txt"), str(d / "bad.txt")]}
+    from unittest import mock
+    with mock.patch.object(B.time, "sleep", lambda s: None):
+        B.make_plan("p", 100, [], cfg, ui=calls.append)
+    assert sum("empty reply" in c for c in calls) == 2 and sum("round" in c and "asking" in c for c in calls) == 3, calls
+    assert cfg["_mock_queue"] == [], "all three replies were asked for"
+
+
 def t89_jsflabs_clone():
     """Owner 2026-12-17: "jsflabs ma voice clone kaise bana sakte hain" - Studio > Settings > Channel voices > Clone a voice:
     the sample becomes a clean mono WAV (max 30 s, min 8 s), goes to /voice-clone as multipart, the voice id comes back;
@@ -4412,6 +4455,7 @@ def main():
     check(87, "Sovereign Files v11 pack + script checks", t87_sovereign_files_pack)
     check(90, "Studio Sovereign Files page (jobs, texts, prompt)", t90_studio_sovereign_files)
     check(91, "autopilot downloads + indexes the whole channel, category libraries, channel category change", t91_autopilot_download_categories)
+    check(92, "report 14: labels / title tags filled, short VO warns, stub reply asked again", t92_report14_labels_patterns_stubs)
     check(83, "v11 docket repairs (chapter order, call-out snap, tiny video joins)", t83_v11_docket_repairs)
     check(75, "judge drop-down: each judge's own call-out", t75_judge_call_outs)
     check(74, "four failed runs of 2026-12-08", t74_four_logs_2026_12_08)

@@ -1,6 +1,7 @@
 """The 'brain' step = Master Prompt v9 run by Claude. Script-computed Pass 1/2 are injected so nothing is missed,
 and every reply is validated; failures go back to the model (up to max_repair_rounds)."""
 import json
+import time
 import os
 import re
 import urllib.error
@@ -449,15 +450,39 @@ def extract_json(text):
     return json.loads(s)
 
 
+STUB_CHARS, STUB_RETRIES, STUB_WAIT_S = 200, 2, 5     # a reply this short is no plan: asked again, at most twice per plan
+
+
+def _is_stub(txt):
+    """An (almost) empty reply: short AND no JSON object with something in it ('{"note": ..}' is a real reply: repair)."""
+    t = (txt or "").strip()
+    if len(t) >= STUB_CHARS:
+        return False
+    try:
+        return not extract_json(t)
+    except ValueError:
+        return True
+
+
 def make_plan(prompt, stream_len, segs, cfg, ui=print, save_dir=None, tag=""):
     msgs = [{"role": "user", "content": prompt}]
     plan, errs, warns = None, [], []
     best = None                                   # the best real plan of all rounds (a later round can be a stub)
-    for rnd in range(int(cfg["max_repair_rounds"]) + 1):
-        ui(f"  asking {cfg.get('brain', 'anthropic')} ({cfg['model']}) round {rnd + 1}...")
-        cfg["_usage_label"] = f"plan {tag}r{rnd + 1}"
-        txt = stream_and_save(msgs, cfg, Path(save_dir) / f"brain_reply_{tag}{rnd + 1}.txt" if save_dir else None,
+    rounds, rnd, stubs = int(cfg["max_repair_rounds"]) + 1, 0, 0
+    while rnd < rounds:
+        rnd += 1
+        ui(f"  asking {cfg.get('brain', 'anthropic')} ({cfg['model']}) round {rnd}...")
+        cfg["_usage_label"] = f"plan {tag}r{rnd}"
+        txt = stream_and_save(msgs, cfg, Path(save_dir) / f"brain_reply_{tag}{rnd}.txt" if save_dir else None,
                               on_text=lambda n: n % 400 == 0 and ui(f"    ...{n} chunks"))
+        if _is_stub(txt) and stubs < STUB_RETRIES:
+            # 2026-12-17 (report 14): deepseek flash answered round 1 AND the repair round with ~8 tokens - the plan never got
+            # its one repair. An empty / stub reply is asked again and does not use up a round.
+            stubs += 1
+            rounds += 1
+            ui(f"  the brain sent an empty reply ({len((txt or '').strip())} characters) - asking again ({stubs}/{STUB_RETRIES})")
+            time.sleep(STUB_WAIT_S)
+            continue
         try:
             plan = extract_json(txt)
         except ValueError as e:                    # repair round: the brain gets its own reply back with the reason

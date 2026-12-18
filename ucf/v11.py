@@ -745,13 +745,17 @@ def check_case(c, cfg, E, W, segs=None):
                 E.append(f"{w}: V11-1 signals.{k} missing or outside 0-3")
 
 
-def _vo_words(name, text, lo, hi, max_s, wps, E, w):
+VO_SOFT_SHORT = 8          # last resort: a voice-over up to 8 words under its band still reads fine (a warning, not a stop)
+
+
+def _vo_words(name, text, lo, hi, max_s, wps, E, w, W=None):
     n = V.n_words(text or "")
     if not (text or "").strip():
         E.append(f"{w}: {name} is empty")
         return
     if not (lo <= n <= hi):
-        E.append(f"{w}: {name} is {n} words, must be {lo}-{hi} (real count)")
+        msg = f"{w}: {name} is {n} words, must be {lo}-{hi} (real count)"
+        (W if W is not None and lo - VO_SOFT_SHORT <= n < lo else E).append(msg + ("  (short - reads fine)" if W is not None and lo - VO_SOFT_SHORT <= n < lo else ""))
     if V.est_seconds(text, wps) > max_s - 0.3:
         E.append(f"{w}: {name} reads ~{V.est_seconds(text, wps):.1f}s - must stay <= {max_s:g} s")
     low = text.lower()
@@ -847,25 +851,26 @@ def check_video(v, vc, segs, cfg, judge, E, W):
     ids = [c["id"] for c in vc]
     if not (1 <= len(ids) <= 6):
         E.append(f"{w}: V11-V needs 1-6 cases, has {len(ids)}")
-    _vo_words("vo1 (setup)", (v.get("vo1") or {}).get("text", ""), s_lo, s_hi, 18.0, wps, E, w)
+    SW = W if cfg.get("_titles_soft") else None        # last resort: a slightly short voice-over warns
+    _vo_words("vo1 (setup)", (v.get("vo1") or {}).get("text", ""), s_lo, s_hi, 18.0, wps, E, w, SW)
     brs = {b.get("after_case_id"): b for b in v.get("bridges") or [] if isinstance(b, dict)}
     for i in range(len(ids) - 1):
         b = brs.get(ids[i])
         if not b:
             E.append(f"{w}: missing setup voice (bridge) for case {ids[i + 1]} (after_case_id {ids[i]})")
         else:
-            _vo_words(f"bridge{i + 1} (setup)", b.get("text", ""), s_lo, s_hi, 18.0, wps, E, w)
+            _vo_words(f"bridge{i + 1} (setup)", b.get("text", ""), s_lo, s_hi, 18.0, wps, E, w, SW)
     if set(brs) - set(ids[:-1]):
         E.append(f"{w}: bridges reference seams that do not exist: {sorted(set(brs) - set(ids[:-1]), key=str)}")
     _vo_words("vo_final (outro)", (v.get("vo_final") or {}).get("text", ""), o_lo, o_hi,
-              float((vv.get("outro") or {}).get("max_seconds", 15)) + 0.3, wps, E, w)
+              float((vv.get("outro") or {}).get("max_seconds", 15)) + 0.3, wps, E, w, SW)
     last = None
     for x in sorted((x for x in v.get("explainers") or [] if isinstance(x, dict)), key=lambda x: _sec(x.get("tc"), 0)):
         tc = _sec(x.get("tc"))
         if tc is None or not any(parse_tc(c["in"]) + 20 <= tc <= parse_tc(c["out"]) - 10 for c in vc):
             E.append(f"{w}: explainer {x.get('tc')} must sit inside a case (not in its first 20 s / last 10 s)")
             continue
-        _vo_words(f"explainer {x.get('tc')}", x.get("text", ""), b_lo, b_hi, 18.0, wps, E, w)
+        _vo_words(f"explainer {x.get('tc')}", x.get("text", ""), b_lo, b_hi, 18.0, wps, E, w, SW)
         if last is not None and tc - last < 60 * float((vv.get("bridge_voice") or {}).get("min_gap_minutes", 5)):
             E.append(f"{w}: explainers {fmt_tc(last)} and {x.get('tc')} are less than 5 min apart")
         last = tc
@@ -1224,13 +1229,14 @@ def qc_report_md(sid, rows):
 
 # ---------------------------------------------------------------- last resort (after every repair round failed)
 def _trim_vo(text, lo, hi, max_s, wps):
-    """Drop whole sentences from the end until the clip fits; None when that cannot reach lo..hi words."""
+    """Drop whole sentences from the end until the clip fits; None when that cannot reach (lo - VO_SOFT_SHORT)..hi words
+    (a little short is a warning after the last resort; 2026-12-17 report 14: 47 words -> 32 was refused before)."""
     ss = V.sentences(text or "")
     while len(ss) > 1:
         ss = ss[:-1]
         t = " ".join(ss)
         n = V.n_words(t)
-        if n < lo:
+        if n < lo - VO_SOFT_SHORT:
             return None
         if n <= hi and V.est_seconds(t, wps) <= max_s - 0.3:
             return t
@@ -1281,9 +1287,154 @@ def last_resort(plan, segs, cfg):
             if len(keep) != len(cos):
                 notes.append(f"{w}: {len(cos) - len(keep)} call-out(s) outside 3-7 words dropped")
                 v["callouts"] = keep
+    notes += fill_case_labels(plan, segs)
+    notes += fix_title_patterns(plan)
+    placed = {i for v in plan.get("videos") or [] if isinstance(v, dict) for i in v.get("case_ids") or []}
+    for c in plan.get("cases") or []:
+        if isinstance(c, dict) and c.get("status") == "used" and c.get("id") not in placed:
+            c["status"], c["reason"] = "rejected", "not placed in any video (set by the script)"
+            notes.append(f"case {c.get('id')} ({c.get('name')}): in no video -> rejected (the other cases go on)")
     snap_callouts(plan, segs, cfg, notes)
     plan["_titles_soft"] = True
     notes.append("title faults in slots 2-5 / a short thumbnail line are warnings now (edit them in titles.txt)")
+    return notes
+
+
+# ---------------------------------------------------------------- labels the brain left out (2026-12-17, report 14)
+# deepseek flash gave every case without "category" / "case_types" / "signals" and the repair round came back empty:
+# the run stopped on 33 V11-1 errors. These come from the case's own words now (the brain's values win when valid).
+_CAT_RX = {
+    "caught_lying": r"that'?s not what|dash ?cam|body ?cam|the report says|under oath|your test (shows|came)|you lied|"
+                    r"not (being )?(honest|truthful)|that'?s a lie|lying to (me|the court)",
+    "family_emotional": r"\bmy (son|daughter|baby|husband|wife|mother|mom|dad|father|brother|sister)\b|please give (him|her)|"
+                        r"\bcrying\b|\(crying\)|\bsobbing\b|\bi love (him|her|you)\b",
+    "attitude_outburst": r"roll(ing)? your eyes|stop talking|something funny|lower your voice|don'?t interrupt|"
+                         r"\bdeputies\b|be quiet|watch your (mouth|tone)|disrespect",
+    "harsh_sentence": r"sentence you to|years in the (texas )?department|not accepting the plea|\bmaximum\b|"
+                      r"(\d+|ten|fifteen|twenty|twenty[- ]five|thirty|forty|fifty|ninety[- ]nine) years",
+    "jail_treatment": r"waiting (for|on) a bed|\bsafp\b|treatment (bed|program|facility)|\bcompetency\b|days in custody|"
+                      r"\bnexus\b|rehab",
+    "probation_dwi": r"motion to (revoke|adjudicate)|violat\w*|failed to report|positive for|interlock|\bdwi\b|"
+                     r"(third|fourth|fifth) (dwi|time)",
+}
+
+
+def guess_category(text):
+    """-> the v11 category whose words the case uses most (ties: the order of _CAT_RX, the more specific first)."""
+    t = (text or "").lower()
+    hits = {k: len(re.findall(rx, t)) for k, rx in _CAT_RX.items()}
+    best = max(hits, key=lambda k: (hits[k], -list(_CAT_RX).index(k)))
+    return best if hits[best] else "harsh_sentence"
+
+
+def guess_case_types(text, charge=""):
+    from . import case_types as CT
+    t = (text or "").lower()
+    out = []
+    h = CT.hearing(text)
+    if h == "Probation violation":
+        out.append("mtad" if re.search(r"adjudicat", t) else "mtr")
+    elif h == "Bond & warrant":
+        out.append("bond")
+    elif h == "Plea & sentencing":
+        out.append("plea_hearing")
+    if re.search(r"sentence you to|(sentenc|adjudicat)\w* you to", t) and "sentencing" not in out:
+        out.insert(0, "sentencing")
+    off = CT.category(text, charge)
+    t2 = f"{t} {(charge or '').lower()}"
+    if off == "DWI & Traffic":
+        out.append("dwi" if re.search(r"\bdwi\b|intoxicat|\bdui\b", t2) else "evading")
+        if "evading" not in out and re.search(r"\bevading\b", t2):
+            out.append("evading")
+    elif off == "Drugs":
+        out.append("drugs")
+    elif off == "Theft & Fraud":
+        out.append("theft_fraud")
+    elif off == "Violence & Weapons":
+        out.append("family_violence" if re.search(r"family violence|domestic|dating violence", t2) else "violent_felony")
+    return [x for i, x in enumerate(out) if x in CASE_TYPES and x not in out[:i]] or ["plea_hearing"]
+
+
+def guess_signals(text):
+    """0-3 each, from the words of the case (a fallback - the brain hears the tone, the script only counts)."""
+    t = text or ""
+    nums = NUMBER_W.findall(t)
+    big = [int(x[0]) for x in nums if x[0].isdigit()]
+    sharp = len(INSULT.findall(t)) + len(PROFANITY.findall(t)) + len(re.findall(r"\blook at me\b|listen to me|"
+                                                                          r"i'?m not going to|let me be clear", t, re.I))
+    return {"judge_intensity": min(3, sharp // 2 + (1 if re.search(r"last chance|warn", t, re.I) else 0)),
+            "defendant_behaviour": min(3, len(re.findall(r"\(crying\)|\bcrying\b|\bsorry\b|that'?s not fair|"
+                                                         r"i didn'?t do", t, re.I)) // 2),
+            "big_number": 3 if any(n >= 10 for n in big) or re.search(r"\b(third|fourth|fifth)\b", t, re.I)
+            else 2 if re.search(r"\byears?\b", t, re.I) and nums else 1 if nums else 0,
+            "twist": min(3, len(re.findall(r"not accepting the plea|reject\w* the plea|instead|more than the state", t, re.I))),
+            "clear_outcome": 2 if OUTCOME.search(t) else 0,
+            "hook_strength": 1}
+
+
+def fill_case_labels(plan, segs):
+    """Every used case with a missing / wrong category, case_types or signals gets them from its own words. -> notes"""
+    notes = []
+    for c in plan.get("cases") or []:
+        if not isinstance(c, dict) or c.get("status") != "used":
+            continue
+        txt = case_text(c, segs) if segs is not None else ""
+        did = []
+        if c.get("category") not in CATEGORIES:
+            c["category"] = guess_category(txt)
+            did.append(f"category {c['category']}")
+        ct = c.get("case_types")
+        if not isinstance(ct, list) or not ct or any(x not in CASE_TYPES for x in ct):
+            good = [x for x in ct if x in CASE_TYPES] if isinstance(ct, list) else []
+            c["case_types"] = good or guess_case_types(txt, c.get("charge", ""))
+            did.append("case types " + "/".join(c["case_types"]))
+        sg = c.get("signals")
+        if not isinstance(sg, dict) or any(not isinstance(sg.get(k), (int, float)) or isinstance(sg.get(k), bool)
+                                           or not 0 <= sg.get(k) <= 3 for k in SIGNALS):
+            g = guess_signals(txt)
+            old = sg if isinstance(sg, dict) else {}
+            c["signals"] = {k: (old[k] if isinstance(old.get(k), (int, float)) and not isinstance(old.get(k), bool)
+                                and 0 <= old[k] <= 3 else g[k]) for k in SIGNALS}
+            did.append("signals")
+        if did:
+            notes.append(f"case {c.get('id')}: {', '.join(did)} taken from the case's own words (the brain left them out)")
+    return notes
+
+
+def fix_title_patterns(plan):
+    """Pattern labels are only tags (the title text is what the viewer sees): a missing / unknown / repeated label is set by
+    the slot rules (2 even_stunned or bigger_problem, 3 thought_twist, 5 one_moment, 1 the category's best, 4 a free one).
+    Report 14: the brain wrote 'caught_lying' (a category) and 'number_led'. -> notes"""
+    notes = []
+    by_id = {c.get("id"): c for c in plan.get("cases") or [] if isinstance(c, dict)}
+    for v in plan.get("videos") or []:
+        if not isinstance(v, dict):
+            continue
+        ts = [t for t in v.get("titles") or [] if isinstance(t, dict)]
+        try:
+            slots = {int(t.get("slot") or 0): t for t in ts}
+        except (TypeError, ValueError):
+            continue
+        if sorted(slots) != [1, 2, 3, 4, 5]:
+            continue
+        pats = [slots[k].get("pattern") for k in range(1, 6)]
+        if all(p in TITLE_PATTERNS for p in pats) and len(set(pats)) == 5:
+            continue
+        first = by_id.get((v.get("case_ids") or [None])[0]) or {}
+        want = {2: slots[2].get("pattern") if slots[2].get("pattern") in ("even_stunned", "bigger_problem") else "even_stunned",
+                3: "thought_twist", 5: "one_moment"}
+        best1 = [p for p in sorted(SLOT1_BEST.get(first.get("category"), set())) if p not in want.values()]
+        p1 = slots[1].get("pattern")
+        want[1] = p1 if p1 in TITLE_PATTERNS and p1 not in want.values() else (best1[0] if best1 else None)
+        free = [p for p in TITLE_PATTERNS if p not in want.values()]
+        if want[1] is None:
+            want[1] = free.pop(0)
+        p4 = slots[4].get("pattern")
+        want[4] = p4 if p4 in free else ("sentenced" if "sentenced" in free else free[0])
+        changed = [k for k in range(1, 6) if slots[k].get("pattern") != want[k]]
+        for k in range(1, 6):
+            slots[k]["pattern"] = want[k]
+        notes.append(f"video {v.get('n')}: title pattern tags set by slot ({', '.join(f'{k}:{want[k]}' for k in changed)})")
     return notes
 
 
