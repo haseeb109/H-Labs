@@ -123,6 +123,26 @@ def dl_resting(vid):
     return int(d.get("n", 0)) >= DL_TRIES and time.time() - float(d.get("ts", 0)) < DL_REST_DAYS * 86400
 
 
+BOT_PAUSE_H = 6                        # YouTube's "Sign in to confirm you're not a bot": all downloads rest this long
+
+
+class BotCheck(library.LibraryError):
+    """YouTube's bot check: the PC's IP is held back for a while; no stream is to blame."""
+
+
+def pause_downloads(hours=BOT_PAUSE_H):
+    st = state()
+    st["dl_paused_until"] = time.time() + hours * 3600
+    _save_state(st)
+    return st["dl_paused_until"]
+
+
+def downloads_paused():
+    """-> the time downloads may start again, or 0."""
+    t = float(state().get("dl_paused_until") or 0)
+    return t if t > time.time() else 0
+
+
 def _dl_mark(vid, why=None):
     st = state()
     m = st.get("dl_failed") or {}
@@ -164,7 +184,13 @@ def download_stream(f, cfg, ui=print):
             return got
         err = (r.stderr or "").strip().splitlines()
         tail = [ln for ln in err if "ERROR" in ln][-1:] or err[-1:]
-        if "Sign in to confirm" in (r.stderr or "") or "Private video" in (r.stderr or "") or "members" in (r.stderr or "").lower():
+        if "Sign in to confirm" in (r.stderr or ""):
+            # 2026-12-19 (ymgR_-TNu0s): YouTube's bot check is about this PC's IP, not the stream - every download pauses
+            _clean_leftovers(folder, f["id"])
+            until = pause_downloads()
+            raise BotCheck(f"YouTube asks this PC to 'confirm you're not a bot' - downloads paused until "
+                           f"{time.strftime('%H:%M', time.localtime(until))} (indexing goes on). {tail[0][:80] if tail else ''}")
+        if "Private video" in (r.stderr or "") or "members" in (r.stderr or "").lower():
             break                                   # no other client gets past these
     _clean_leftovers(folder, f["id"])
     _dl_mark(f["id"], tail)
@@ -222,6 +248,14 @@ def run(cfg, add_job=None, waiting=0, ui=print, plan_only=False, force_route=Fal
         nonlocal dl_left
         if dl_left <= 0 or dl_resting(f["id"]):
             return
+        until = downloads_paused()
+        if until:
+            if not out.get("dl_paused"):
+                out["dl_paused"] = True
+                err("download", f"paused until {time.strftime('%H:%M', time.localtime(until))} - YouTube's bot check "
+                                "(indexing goes on; fewer streams per run helps)")
+            dl_left = 0
+            return
         gb = free_gb(cfg["streams_folder"])
         if gb < float(s.get("min_free_gb", 60)):
             if not out.get("disk_full"):
@@ -234,6 +268,10 @@ def run(cfg, add_job=None, waiting=0, ui=print, plan_only=False, force_route=Fal
             if download_stream(f, cfg, ui):
                 out["downloaded"] += 1
                 dl_left -= 1
+        except BotCheck as e:
+            out["dl_paused"] = True
+            dl_left = 0
+            err("download", e)
         except Exception as e:  # noqa - one stream never stops the run
             err(f["id"], e)
 

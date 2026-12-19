@@ -3177,6 +3177,16 @@ def t93_autopilot_download_retry():
                     assert "tries" in str(e) and "empty" in str(e), e
         assert A.dl_resting("badbadbad00"), A.state()
         assert not list(folder.glob("*badbadbad00*")), "leftovers removed"
+        # 2026-12-19 (ymgR_-TNu0s): "Sign in to confirm you're not a bot" -> every download pauses, the stream is not blamed
+        bot = lambda cmd, **k: _sp.CompletedProcess(cmd, 1, "", "ERROR: [youtube] ymgR_-TNu0s: Sign in to confirm you're not a bot.")
+        h = {"id": "ymgR_-TNu0s", "url": "u", "title": "B"}
+        with mock.patch.object(_sp, "run", bot), mock.patch.object(D, "_supports", lambda flag: False):
+            try:
+                A.download_stream(h, cfg, ui=lambda *a: None)
+                raise AssertionError("must stop")
+            except A.BotCheck as e:
+                assert "paused until" in str(e), e
+        assert A.downloads_paused() > time.time() + 5 * 3600 and "ymgR_-TNu0s" not in (A.state().get("dl_failed") or {})
     finally:
         A.STATE = old
         shutil.rmtree(tmp, ignore_errors=True)
